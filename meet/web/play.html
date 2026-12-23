@@ -2,19 +2,25 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F5F6F8" />
   <title>直播与回放 · SRS Meet</title>
-  <link rel="stylesheet" href="css/app.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
+  <link rel="stylesheet" href="css/console.css" />
 </head>
 <body class="play-page">
   <header class="topbar">
     <a class="brand" href="index.html">
-      <span class="brand-mark">S</span>
-      <span>SRS Meet<small>HLS 直播 · 多码率 · DVR 回放</small></span>
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>SRS Meet<small>直播与回放</small></span>
     </a>
+    <nav class="top-nav">
+      <a class="nav-link" href="monitor.html">监控</a>
+      <a class="nav-link active" href="play.html">回放</a>
+      <a class="nav-link" href="test.html">弱网测试</a>
+    </nav>
     <div class="top-actions">
       <span id="mediaBadge" class="badge muted">未播放</span>
-      <a class="button-link ghost" href="monitor.html">监控面板</a>
       <a class="button-link primary" href="room.html?room=demo&name=alice">进入会议</a>
     </div>
   </header>

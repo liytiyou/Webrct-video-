@@ -222,7 +222,7 @@
 
       const vals = this.values;
       if (!vals.length) {
-        ctx.fillStyle = 'rgba(148,163,184,0.45)';
+        ctx.fillStyle = 'rgba(140,151,169,0.9)';
         ctx.font = '10px system-ui, sans-serif';
         ctx.fillText('等待数据', 6, h / 2 + 3);
         return;
