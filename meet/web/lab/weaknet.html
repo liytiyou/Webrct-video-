@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F5F6F8" />
+  <title>弱网实验 · RTC Lab</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
+  <link rel="stylesheet" href="../css/console.css" />
+</head>
+<body class="test-page">
+  <header class="topbar">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>SRS Meet<small>RTC Lab · 开发者模式</small></span>
+    </a>
+    <nav class="top-nav">
+      <a class="nav-link" href="monitor.html">服务端监控</a>
+      <a class="nav-link active" href="weaknet.html">弱网实验</a>
+      <a class="nav-link" href="play.html">流媒体回放</a>
+      <a class="nav-link" href="reports.html">测试报告</a>
+    </nav>
+    <div class="top-actions">
+      <span id="netBadge" class="badge muted">直连</span>
+      <a class="button-link primary" href="../index.html?mode=user">返回会议</a>
+    </div>
+  </header>
+
+  <main class="test-main">
+    <section class="panel test-hero">
+      <div>
+        <p class="lab-eyebrow">RTC LAB / 弱网实验</p>
+        <h1>弱网实验</h1>
+        <p>模拟延迟、抖动、丢包和带宽限制，验证 WebRTC 在不同网络条件下的 ABR 和恢复能力。</p>
+        <p class="hint" style="margin-top:6px">同页建立一条 WHIP 上行与一条 WHEP 下行，经用户态弱网网关对比“固定码率”和“ABR 治理”的差异。</p>
+      </div>
+      <div class="test-actions">
+        <button id="btnStart" class="primary" type="button">开始测试</button>
+        <a id="btnDownload" class="ghost button-link hidden" download>下载 JSON</a>
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><span>执行状态</span><b id="phaseName">未开始</b></header>
+      <div class="progress"><i id="progressBar"></i></div>
+      <div class="test-kpis">
+        <div><span>上行码率</span><b id="tPubKbps">--</b></div>
+        <div><span>下行码率</span><b id="tSubKbps">--</b></div>
+        <div><span>发送丢包</span><b id="tPubLoss">--</b></div>
+        <div><span>接收丢包</span><b id="tSubLoss">--</b></div>
+        <div><span>RTT</span><b id="tRtt">--</b></div>
+        <div><span>ABR 档位</span><b id="tAbr">--</b></div>
+        <div><span>质量分</span><b id="tScore">--</b></div>
+        <div><span>重连次数</span><b id="tReconnect">0</b></div>
+      </div>
+      <pre id="testLog" class="test-log"></pre>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><span>阶段结果</span><b id="resultHint">等待测试完成</b></header>
+      <div class="table-wrap">
+        <table class="data-table" id="resultTable">
+          <thead>
+            <tr>
+              <th>阶段</th><th>网络</th><th>ABR</th>
+              <th>上行 kbps</th><th>下行 kbps</th>
+              <th>发送丢包</th><th>接收丢包</th>
+              <th>RTT</th><th>抖动</th><th>帧率</th><th>质量分</th><th>重连</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">测试报告会写入 tests/results/weaknet-&lt;run_id&gt;.json，并同步 latest.json。</p>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><span>说明</span></header>
+      <ul class="plain-list">
+        <li>网关默认监听 UDP 19000，转发到 SRS RTC 18000；控制面 19900。</li>
+        <li>测试阶段：正常 → 5% 丢包/限速 1.2Mbps（固定码率 / ABR）→ 15% 丢包/限速 500kbps（固定码率 / ABR）→ 恢复。</li>
+        <li>ABR 同时调整发送码率与采集分辨率；质量分综合丢包、RTT、抖动、帧率和冻结次数。</li>
+        <li>无头 Firefox 会自动使用虚拟摄像头/麦克风，便于回归测试。</li>
+      </ul>
+    </section>
+  </main>
+
+  <video id="localVideo" autoplay playsinline muted class="hidden"></video>
+  <video id="remoteVideo" autoplay playsinline muted class="hidden"></video>
+
+  <script src="../js/util.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/srs-rtc.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/governance.js"></script>
+  <script src="../js/test.js"></script>
+</body>
+</html>

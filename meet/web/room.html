@@ -21,10 +21,9 @@
       </a>
       <span class="top-divider" aria-hidden="true"></span>
       <span class="room-name"><b id="roomId">--</b></span>
-      <span class="net-chip" id="netBadge" data-on="0">直连</span>
     </div>
     <div class="top-mid">
-      <span class="conn" id="connStatus" data-state="idle">
+      <span class="conn" id="connStatus" data-state="idle" role="button" tabindex="0" title="查看网络详情">
         <i class="conn-dot" aria-hidden="true"></i>
         <span id="connText">未加入</span>
         <i class="pill-sep" aria-hidden="true"></i>
@@ -60,15 +59,15 @@
       <div id="joinOverlay" class="overlay">
         <div class="join-card">
           <span class="jc-eyebrow">SRS MEET</span>
-          <h2>加入房间</h2>
-          <p class="sub">浏览器直连 · WebRTC 实时通话 · 弱网自适应</p>
+          <h2>加入会议</h2>
+          <p class="sub">输入昵称即可开始，和同伴进行实时视频通话。</p>
           <label class="fld">显示名称
             <input id="joinName" type="text" maxlength="20" placeholder="例如 林知夏" />
           </label>
           <label class="fld">房间号
             <input id="joinRoom" type="text" maxlength="32" placeholder="demo" />
           </label>
-          <label class="check">
+          <label class="check lab-only">
             <input type="checkbox" id="joinNetem" />
             <span>启用弱网模拟网关（会中可切换丢包 / 延迟 / 限速）</span>
           </label>
@@ -84,8 +83,8 @@
           <span class="notice-ico" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.4 8.4l7.2 7.2M15.6 8.4l-7.2 7.2"/></svg>
           </span>
-          <h2>你已被移出房间</h2>
-          <p class="sub">房主把你移出了房间，服务端已断开你的推流与观看连接，120 秒内无法重新加入。</p>
+          <h2>你已被移出会议</h2>
+          <p class="sub">房主结束了你的本次会议连接。</p>
           <button id="btnKickedHome" class="primary block" type="button">返回首页</button>
         </div>
       </div>
@@ -96,77 +95,24 @@
     <!-- 右侧面板 -->
     <aside id="sidePanel" class="side" aria-label="房间信息面板">
       <div class="tabs" role="tablist">
-        <button class="tab is-active" type="button" role="tab" data-tab="network">网络</button>
-        <button class="tab" type="button" role="tab" data-tab="members">成员<span class="tab-count" id="memberCount">0</span></button>
-        <button class="tab" type="button" role="tab" data-tab="events">事件</button>
+        <button class="tab is-active" type="button" role="tab" data-tab="members">成员<span class="tab-count" id="memberCount">0</span></button>
+        <button class="tab" type="button" role="tab" data-tab="events">动态</button>
         <button class="tab-close" id="btnCloseSide" type="button" title="收起面板" aria-label="收起面板">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
       <div class="tab-body">
 
-        <!-- Network -->
-        <section class="pane is-active" data-pane="network" role="tabpanel">
-          <div class="qual-head">
-            <span class="k-label" id="netQualLabel">本端网络质量</span>
-            <select id="statTarget" class="mini-select" aria-label="观测对象"></select>
-          </div>
-          <div class="qual-row">
-            <b id="scoreVal">--</b>
-            <span class="qual-max">/ 100</span>
-            <span id="scoreGrade" class="qbadge muted">等待采样</span>
-            <div class="gauge" id="gauge" data-grade="muted" aria-hidden="true">
-              <svg id="gaugeSvg" viewBox="0 0 120 74"></svg>
-              <b id="gaugeLv">--</b>
-            </div>
-          </div>
-          <small class="score-meta"><span id="scoreRole">尚未加入房间</span><i>·</i><span id="kRes">--</span></small>
-
-          <div id="abrBox" class="abr-line">
-            <span class="k-label">ABR</span>
-            <b id="abrState">未开启</b>
-            <small id="abrReason">--</small>
-            <button id="btnAbr" class="switch is-on" type="button"><span>ABR 开</span></button>
-          </div>
-          <div class="abr-ladder" id="abrLadder" aria-hidden="true"></div>
-
-          <div class="kpis2">
-            <div class="kpi2"><span>往返延时</span><div class="kv"><b id="kRtt">--</b><small>ms</small></div></div>
-            <div class="kpi2"><span id="kLossLabel">接收丢包率</span><div class="kv"><b id="kLoss">--</b><small>%</small></div><canvas id="chartLoss"></canvas></div>
-            <div class="kpi2"><span>抖动</span><div class="kv"><b id="kJitter">--</b><small>ms</small></div></div>
-            <div class="kpi2"><span>视频帧率</span><div class="kv"><b id="kFps">--</b><small>fps</small></div></div>
-          </div>
-
-          <div class="chart-card">
-            <header><span id="chartTitle">接收码率</span><b id="chartBitrateMax">--</b></header>
-            <canvas id="chartBitrate"></canvas>
-            <div class="axis"><span>-60 s</span><span>-30 s</span><span>现在</span></div>
-          </div>
-
-          <div class="netem">
-            <div class="netem-head">
-              <span class="k-label">弱网模拟</span>
-              <button id="btnNetem" class="link-btn" type="button">网关详情</button>
-            </div>
-            <div class="seg" id="netemSeg" role="group" aria-label="弱网模拟档位"></div>
-          </div>
-
-          <div class="srv-line">
-            <span>服务端</span><b id="serverView">--</b>
-            <a id="serverLink" href="monitor.html" target="_blank" rel="noopener">监控 →</a>
-          </div>
-        </section>
-
         <!-- Members -->
-        <section class="pane" data-pane="members" role="tabpanel">
-          <p class="pane-hint">点击成员可切换 Network 的观测对象</p>
+        <section class="pane is-active" data-pane="members" role="tabpanel">
+          <p class="pane-hint">点击成员可查看其网络状态；房主可将成员移出会议</p>
           <ul id="memberList" class="member-list"></ul>
         </section>
 
         <!-- Events -->
         <section class="pane" data-pane="events" role="tabpanel">
           <div class="pane-head">
-            <p class="pane-hint">ABR 切换 · 网络变化 · 加入退出 · 移出成员</p>
+            <p class="pane-hint">加入、离开、网络变化与成员移出记录</p>
             <button id="btnClearLog" class="link-btn" type="button">清空</button>
           </div>
           <ul id="eventLog" class="event-log"></ul>
@@ -181,7 +127,7 @@
     <div class="ctl-left">
       <span class="netlab">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.4-3 8-7.5 9.5-4.5-1.5-7.5-5.1-7.5-9.5V6L12 3z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></svg>
-        <span>rtc-netlab</span>
+        <span>SRS Meet</span>
       </span>
     </div>
     <div class="dock" role="toolbar" aria-label="房间控制">
@@ -227,7 +173,8 @@
       </button>
 
       <div id="moreMenu" class="menu hidden" role="menu">
-        <button id="menuNetem" type="button" role="menuitem">弱网网关详情</button>
+        <button id="menuNetInfo" type="button" role="menuitem">网络详情</button>
+        <button id="menuNetem" class="lab-only" type="button" role="menuitem">弱网网关详情</button>
         <button id="menuCopy" type="button" role="menuitem">复制邀请链接</button>
         <button id="menuHome" type="button" role="menuitem">返回首页</button>
       </div>
@@ -238,6 +185,70 @@
       </button>
     </div>
   </footer>
+</div>
+
+<!-- ================= 网络详情 ================= -->
+<div id="netDetailSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-label="网络详情">
+  <div class="sheet-card net-sheet">
+    <header class="sheet-head">
+      <div>
+        <h3>网络详情</h3>
+        <p>当前连接的质量评分与实时指标，只在需要排查卡顿时查看。</p>
+      </div>
+      <button id="btnCloseNetSheet" class="ghost small" type="button">关闭</button>
+    </header>
+
+    <section class="pane is-active net-pane" data-pane="network" role="tabpanel">
+      <div class="qual-head">
+        <span class="k-label" id="netQualLabel">本端网络质量</span>
+        <select id="statTarget" class="mini-select" aria-label="观测对象"></select>
+      </div>
+      <div class="qual-row">
+        <b id="scoreVal">--</b>
+        <span class="qual-max">/ 100</span>
+        <span id="scoreGrade" class="qbadge muted">等待采样</span>
+        <div class="gauge" id="gauge" data-grade="muted" aria-hidden="true">
+          <svg id="gaugeSvg" viewBox="0 0 120 74"></svg>
+          <b id="gaugeLv">--</b>
+        </div>
+      </div>
+      <small class="score-meta"><span id="scoreRole">尚未加入会议</span><i>·</i><span id="kRes">--</span></small>
+
+      <div id="abrBox" class="abr-line">
+        <span class="k-label">ABR</span>
+        <b id="abrState">未开启</b>
+        <small id="abrReason">--</small>
+        <button id="btnAbr" class="switch is-on" type="button"><span>ABR 开</span></button>
+      </div>
+      <div class="abr-ladder" id="abrLadder" aria-hidden="true"></div>
+
+      <div class="kpis2">
+        <div class="kpi2"><span>往返延时</span><div class="kv"><b id="kRtt">--</b><small>ms</small></div></div>
+        <div class="kpi2"><span id="kLossLabel">接收丢包率</span><div class="kv"><b id="kLoss">--</b><small>%</small></div><canvas id="chartLoss"></canvas></div>
+        <div class="kpi2"><span>抖动</span><div class="kv"><b id="kJitter">--</b><small>ms</small></div></div>
+        <div class="kpi2"><span>视频帧率</span><div class="kv"><b id="kFps">--</b><small>fps</small></div></div>
+      </div>
+
+      <div class="chart-card">
+        <header><span id="chartTitle">接收码率</span><b id="chartBitrateMax">--</b></header>
+        <canvas id="chartBitrate"></canvas>
+        <div class="axis"><span>-60 s</span><span>-30 s</span><span>现在</span></div>
+      </div>
+
+      <div class="netem lab-only">
+        <div class="netem-head">
+          <span class="k-label">弱网模拟</span>
+          <button id="btnNetem" class="link-btn" type="button">网关详情</button>
+        </div>
+        <div class="seg" id="netemSeg" role="group" aria-label="弱网模拟档位"></div>
+      </div>
+
+      <div class="srv-line lab-only">
+        <span>服务端</span><b id="serverView">--</b>
+        <a id="serverLink" href="lab/monitor.html" target="_blank" rel="noopener">监控 →</a>
+      </div>
+    </section>
+  </div>
 </div>
 
 <!-- ================= 弱网演练 ================= -->

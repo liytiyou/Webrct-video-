@@ -17,6 +17,18 @@
     netemBusy: false,
   };
 
+  /* 最近 5 分钟内本页观测到的异常：接口失败、网关离线、档位切换失败 */
+  const anomalies = [];
+  function markAnomaly(kind) {
+    anomalies.push({ t: Date.now(), kind });
+    const cut = Date.now() - 5 * 60e3;
+    while (anomalies.length && anomalies[0].t < cut) anomalies.shift();
+  }
+  function anomalyCount() {
+    const cut = Date.now() - 5 * 60e3;
+    return anomalies.filter((a) => a.t >= cut).length;
+  }
+
   const chartRecv = new Metrics.Sparkline($('#chartRecv'), { color: '#22d3ee', min: 0 });
   const chartSend = new Metrics.Sparkline($('#chartSend'), { color: '#a78bfa', min: 0 });
 
@@ -59,7 +71,9 @@
     tb.innerHTML = '';
     if (!rows.length) {
       const tr = MU.el('tr');
-      tr.innerHTML = '<td class="empty" colspan="8">' + (FILTER_ROOM ? '该房间暂无流' : '暂无流，进入会议室推流后出现') + '</td>';
+      tr.innerHTML = '<td class="empty" colspan="8"><b>' +
+        (FILTER_ROOM ? '该房间暂无在线流' : '当前暂无在线流') +
+        '</b><span>进入会议并开始推流后，这里会显示实时数据。</span></td>';
       tb.appendChild(tr);
       $('#streamHint').textContent = '0 条';
       return;
@@ -78,7 +92,7 @@
         '<td class="num">' + MU.escapeHtml(videoText(s.video)) + '</td>' +
         '<td class="num">' + MU.escapeHtml(audioText(s.audio)) + '</td>' +
         '<td>' +
-        '<a href="room.html?room=' + encodeURIComponent(room) + '&name=guest">房间</a> · ' +
+        '<a href="../room.html?room=' + encodeURIComponent(room) + '&name=guest">房间</a> · ' +
         '<a href="play.html?app=' + encodeURIComponent(s.app) + '&stream=' + encodeURIComponent(s.name) + '">HLS</a>' +
         '</td>';
       tb.appendChild(tr);
@@ -92,7 +106,7 @@
     tb.innerHTML = '';
     if (!rows.length) {
       const tr = MU.el('tr');
-      tr.innerHTML = '<td class="empty" colspan="7">暂无客户端</td>';
+      tr.innerHTML = '<td class="empty" colspan="7"><b>当前没有连入的客户端</b><span>有人加入会议后，这里会显示推流与观看连接。</span></td>';
       tb.appendChild(tr);
       $('#clientHint').textContent = '0 个';
       return;
@@ -132,7 +146,6 @@
     $('#serverFacts').innerHTML = facts
       .map((f) => '<div><span>' + MU.escapeHtml(f[0]) + '</span><b>' + MU.escapeHtml(f[1]) + '</b></div>')
       .join('');
-    $('#kVersion').textContent = 'v' + (self.version || '--');
   }
 
   function renderRooms() {
@@ -150,7 +163,7 @@
     ul.innerHTML = '';
     $('#roomCount').textContent = String(rooms.size);
     if (!rooms.size) {
-      ul.appendChild(MU.el('li', 'empty', '暂无发布中的房间'));
+      ul.appendChild(MU.el('li', 'empty', '当前暂无在线房间，进入会议并开始推流后会出现在这里'));
       return;
     }
     rooms.forEach((r) => {
@@ -158,25 +171,38 @@
       li.innerHTML =
         '<span class="name">' + MU.escapeHtml(r.room) + '</span>' +
         '<small>' + r.members + ' 人 · ' + MU.fmtKbps(r.kbps) + '</small>' +
-        '<a href="room.html?room=' + encodeURIComponent(r.room) + '&name=guest">进入</a>';
+        '<a href="../room.html?room=' + encodeURIComponent(r.room) + '&name=guest">进入</a>';
       ul.appendChild(li);
     });
   }
 
-  function renderKpis() {
+  /* 顶部汇总：先给结论，再把明细放下面 */
+  function renderSummary() {
     const streams = filteredStreams();
     const clients = filteredClients();
     const pub = streams.filter((s) => s.publish && s.publish.active).length;
     const recv = streams.reduce((a, s) => a + ((s.kbps && s.kbps.recv_30s) || 0), 0);
     const send = streams.reduce((a, s) => a + ((s.kbps && s.kbps.send_30s) || 0), 0);
-    $('#kStreams').textContent = String(streams.length);
-    $('#kStreamsSub').textContent = '发布中 ' + pub;
-    $('#kClients').textContent = String(clients.length);
-    $('#kRecv').textContent = MU.fmtKbps(recv);
-    $('#kSend').textContent = MU.fmtKbps(send);
-    if (state.summary && state.summary.data && state.summary.data.self) {
-      $('#kUptime').textContent = MU.fmtDuration(state.summary.data.self.srs_uptime || 0);
-    }
+    const rooms = new Set(streams.filter((s) => s.publish && s.publish.active).map((s) => s.app)).size;
+
+    const apiOk = !!state.summary;
+    const netemOk = !!state.netem;
+    const health = apiOk && netemOk ? '服务正常' : (apiOk ? '部分异常' : '服务不可用');
+    const hb = $('#sHealth');
+    hb.textContent = health;
+    hb.className = health === '服务正常' ? 'ok-text' : (health === '服务不可用' ? 'bad-text' : 'warn-text');
+    $('#sHealthSub').textContent = apiOk
+      ? (pub ? '发布中 ' + pub + ' 条流' : '当前没有发布中的流')
+      : '接口不可用，请检查服务是否启动';
+
+    $('#sRooms').textContent = String(rooms);
+    $('#sUsers').textContent = String(clients.length);
+    $('#sBitrate').textContent = MU.fmtKbps(recv + send);
+    $('#sNetem').textContent = netemOk ? '在线' : '离线';
+    $('#sNetemSub').textContent = netemOk
+      ? '档位 ' + (((state.netem || {}).profile || {}).name || 'baseline')
+      : '网关未启动';
+    $('#sAnomaly').textContent = String(anomalyCount());
     $('#chartNow').textContent = '接收 ' + MU.fmtKbps(recv) + ' / 分发 ' + MU.fmtKbps(send);
 
     state.recvHist.push(recv);
@@ -200,6 +226,7 @@
       await loadNetem();
     } catch (e) {
       setBadge($('#netemBadge'), '切换失败', 'bad');
+      markAnomaly('档位切换失败');
     } finally {
       state.netemBusy = false;
     }
@@ -214,10 +241,12 @@
       $('#nFlows').textContent = '--';
       $('#nPackets').textContent = '--';
       $('#nDrops').textContent = '--';
-      $('#kNetem').textContent = '离线';
-      $('#kNetemSub').textContent = 'python3 netem/netem_gateway.py';
+      if (state.netemOnline !== false) markAnomaly('网关离线');
+      state.netemOnline = false;
+      $('#netemRows').innerHTML = '<tr><td class="empty" colspan="5"><b>网关未启动</b><span>启动弱网网关后，这里会显示每条流的收发包。</span></td></tr>';
       return;
     }
+    state.netemOnline = true;
     setBadge(badge, '在线 · ' + n.listen, 'ok');
     const p = n.profile || {};
     const totals = n.totals || {};
@@ -225,8 +254,6 @@
     $('#nFlows').textContent = String(totals.flows || 0);
     $('#nPackets').textContent = (totals.in_packets || 0) + ' / ' + (totals.out_packets || 0);
     $('#nDrops').textContent = String((totals.in_drops || 0) + (totals.out_drops || 0));
-    $('#kNetem').textContent = p.name || 'baseline';
-    $('#kNetemSub').textContent = '网关在线 · ' + (totals.flows || 0) + ' 条流';
 
     const wrap = $('#netemProfiles');
     const names = Object.keys(n.profiles || {});
@@ -309,12 +336,13 @@
       state.clients = clients.clients || [];
       setBadge($('#apiBadge'), 'API 在线 · ' + ((sum.data && sum.data.self && sum.data.self.version) || ''), 'ok');
       renderServer();
-      renderKpis();
       renderStreams();
       renderClients();
       renderRooms();
     } catch (e) {
+      state.summary = null;
       setBadge($('#apiBadge'), 'API 不可用', 'bad');
+      markAnomaly('接口不可用');
     }
   }
 
@@ -341,6 +369,7 @@
 
   async function refresh() {
     await Promise.all([loadSrs(), loadNetem()]);
+    renderSummary();
     await loadMedia();
   }
 

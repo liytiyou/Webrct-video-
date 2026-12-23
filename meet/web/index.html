@@ -4,8 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#FFFFFF" />
-<title>SRS Meet · 打开浏览器，随时开会</title>
-<meta name="description" content="SRS Meet —— 不用安装，打开浏览器输入房间号就能加入的在线视频会议。" />
+<title>SRS Meet · 稳定的实时视频会议</title>
+<meta name="description" content="SRS Meet —— 打开浏览器即可加入会议，自动适应网络变化，保持通话连续。" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
 <link rel="stylesheet" href="css/landing.css" />
 </head>
@@ -24,23 +24,26 @@
       </span>
       <span class="brand-text">
         <span class="brand-name">SRS Meet</span>
-        <span class="brand-sub">在线视频会议</span>
+        <span class="brand-sub">稳定的实时视频会议</span>
       </span>
     </a>
-    <div class="header-cta">
-      <a class="btn btn-sm btn-primary" href="#quickJoin">进入会议 <span class="arr" aria-hidden="true">→</span></a>
-    </div>
+    <nav class="site-nav" aria-label="主导航">
+      <a class="nav-link is-active" href="index.html">会议</a>
+      <a class="nav-link" href="recordings.html">录制</a>
+      <a class="nav-link" href="help.html">帮助</a>
+      <button class="btn btn-primary btn-sm nav-cta" id="btnCreateTop" type="button">创建会议</button>
+    </nav>
   </div>
 </header>
 
 <main>
   <div class="container">
 
-    <!-- ===== Hero + 加入会议 ===== -->
+    <!-- ===== 加入 / 创建 ===== -->
     <section class="hero">
-      <span class="eyebrow"><i class="dot" aria-hidden="true"></i>无需安装 · 浏览器打开就能用</span>
-      <h1>打开浏览器，<br /><span class="grad">随时开会</span></h1>
-      <p class="lead">输入房间号就能加入，和同伴高清视频通话。网络不好也能稳住，不掉线、不卡顿。</p>
+      <span class="eyebrow"><i class="dot" aria-hidden="true"></i>无需安装 · 打开浏览器就能用</span>
+      <h1><span class="grad">稳定的实时视频会议</span></h1>
+      <p class="lead">打开浏览器即可加入会议，自动适应网络变化，保持通话连续。</p>
 
       <form id="quickJoin" class="joinbar" autocomplete="off">
         <div class="jb-head">
@@ -61,68 +64,61 @@
           </div>
           <button type="submit" class="btn btn-primary btn-lg">加入会议 <span class="arr" aria-hidden="true">→</span></button>
         </div>
-        <p class="jb-tip">没有房间号？点「随机生成」新建一个，把房间号告诉同伴即可。</p>
+        <div class="jb-foot">
+          <p class="jb-tip">没有房间号？创建一个新会议，把链接发给同伴即可。</p>
+          <button type="button" class="linkbtn" id="btnCreate">创建新会议 →</button>
+        </div>
       </form>
 
-      <div class="status-pill" id="statusPill" role="status" aria-live="polite">
-        <i class="led" aria-hidden="true"></i><span id="statusText">正在连接服务…</span>
+      <div id="createResult" class="create-card hidden" role="status" aria-live="polite">
+        <div class="create-info">
+          <b id="createRoom">--</b>
+          <small>会议已创建，把邀请链接发给同伴就能加入</small>
+        </div>
+        <div class="create-actions">
+          <button id="btnCopyLink" class="btn btn-ghost btn-sm" type="button">复制邀请链接</button>
+          <a id="btnEnterRoom" class="btn btn-primary btn-sm" href="room.html">进入会议</a>
+        </div>
       </div>
     </section>
 
-    <!-- ===== 正在进行的会议 ===== -->
-    <section class="section" id="rooms">
+    <!-- ===== 最近会议 ===== -->
+    <section class="section" id="recent">
       <div class="section-head">
         <div>
-          <h2>正在进行的会议</h2>
-          <p class="section-sub">点击「进入」即可加入</p>
+          <h2>最近会议</h2>
+          <p class="section-sub">你最近加入过的会议，点一下即可重新进入</p>
         </div>
-        <button id="btnRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>
       </div>
-      <div class="rooms-card">
-        <ul id="roomList" class="room-list">
-          <li class="empty">正在获取会议列表…</li>
+      <div class="list-card">
+        <ul id="recentList" class="recent-list">
+          <li class="empty">还没有会议记录，先加入或创建一场会议吧</li>
         </ul>
       </div>
     </section>
 
-    <!-- ===== 更多功能 ===== -->
-    <section class="section" id="more">
+    <!-- ===== 服务状态 ===== -->
+    <section class="section" id="status">
       <div class="section-head">
         <div>
-          <h2>更多功能</h2>
+          <h2>当前服务状态</h2>
+          <p class="section-sub">实时反映会议服务是否可用</p>
         </div>
+        <button id="btnRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>
       </div>
-      <div class="entries">
-        <a class="entry" href="play.html">
-          <div class="entry-top">
-            <span class="entry-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.6l5.2 3.4-5.2 3.4z" fill="currentColor" stroke="none"/></svg>
-            </span>
-            <span class="entry-arrow" aria-hidden="true">→</span>
+      <div class="status-card">
+        <div class="status-main">
+          <i class="led" id="svcLed" aria-hidden="true"></i>
+          <div>
+            <b id="svcTitle">正在检测…</b>
+            <small id="svcDesc">正在获取服务状态</small>
           </div>
-          <h3>直播与回放</h3>
-          <p>查看正在直播的会议，或回放已经结束的会议录像。</p>
-        </a>
-        <a class="entry" href="test.html">
-          <div class="entry-top">
-            <span class="entry-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 0 1 16 0"/><path d="M7.6 14a4.4 4.4 0 0 1 8.8 0"/><circle cx="12" cy="17.6" r="1.4" fill="currentColor" stroke="none"/></svg>
-            </span>
-            <span class="entry-arrow" aria-hidden="true">→</span>
-          </div>
-          <h3>弱网体验</h3>
-          <p>模拟信号不好、网络卡顿，看看画面是否依然流畅。</p>
-        </a>
-        <a class="entry" href="monitor.html">
-          <div class="entry-top">
-            <span class="entry-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
-            </span>
-            <span class="entry-arrow" aria-hidden="true">→</span>
-          </div>
-          <h3>运行监控</h3>
-          <p>查看服务器运行状态、在线人数和录制文件。</p>
-        </a>
+        </div>
+        <div class="status-stats">
+          <div><span>正在进行的会议</span><b id="svcRooms">--</b></div>
+          <div><span>在线人数</span><b id="svcUsers">--</b></div>
+          <div><span>服务</span><b id="svcState">--</b></div>
+        </div>
       </div>
     </section>
 
@@ -131,10 +127,15 @@
 
 <footer class="site-foot">
   <div class="container foot-inner">
-    <span>SRS Meet · 打开浏览器，随时开会</span>
-    <span>© 2026 SRS Meet</span>
+    <span>SRS Meet · 稳定的实时视频会议</span>
+    <span class="foot-right">
+      <a id="labLink" class="foot-link hidden" href="lab/monitor.html">RTC Lab</a>
+      <span>© 2026 SRS Meet</span>
+    </span>
   </div>
 </footer>
+
+<script src="js/util.js"></script>
 <script src="js/config.js"></script>
 <script src="js/landing.js"></script>
 </body>

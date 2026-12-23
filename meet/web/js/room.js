@@ -42,7 +42,7 @@
     kickedUids: new Set(),
     serverStreams: [],
     selected: 'self',
-    tab: 'network',
+    tab: 'members',
     abrSnap: null,
     statsTimer: null,
     memberTimer: null,
@@ -66,8 +66,8 @@
   };
 
   const CONN_LABEL = {
-    idle: '未加入', connecting: '连接中', connected: '已连接', reconnecting: '重连中',
-    disconnected: '已断开', watch: '仅观看', kicked: '已被移出',
+    idle: '未加入', connecting: '正在连接', connected: '网络良好', reconnecting: '网络较弱，正在恢复',
+    disconnected: '连接已断开', watch: '仅观看', kicked: '已离开会议',
   };
 
   /* 说话人检测（Web Audio 能量） */
@@ -77,13 +77,35 @@
   function ago(ms) { return MU.timeText(new Date(Date.now() - ms)); }
 
   /* ================= 基础 UI ================= */
+  /* 普通模式下的“动态”只保留结论，不暴露 WHIP / ABR / kbps 等实现细节 */
+  function friendlyText(msg) {
+    if (window.MEET && MEET.isLab) return msg;
+    if (/^页面已就绪/.test(msg)) return '已进入会议 ' + state.room;
+    if (/WHIP 推流成功/.test(msg)) return '已开始发送视频';
+    if (/^ABR/.test(msg)) return '网络波动，已自动调整画质';
+    if (/^上行重连第/.test(msg)) return '连接不稳定，正在重新连接';
+    if (/上行重连成功/.test(msg)) return '网络已恢复，连接已重建';
+    if (/上行重连失败/.test(msg)) return '重连失败，请点击「重新连接」';
+    if (/^发现成员/.test(msg)) return msg.replace(/^发现成员：/, '成员加入：');
+    if (/^已订阅/.test(msg)) return msg.replace(/^已订阅/, '已连接 ') + ' 的画面';
+    if (/订阅 .* 失败/.test(msg)) return '同伴画面加载失败，正在重试';
+    if (/已断开/.test(msg)) return '连接已断开';
+    return msg;
+  }
+
+  function friendlyCat(cat) {
+    if (window.MEET && MEET.isLab) return cat;
+    const c = String(cat || 'SYS').toUpperCase();
+    return { SYS: '系统', NET: '网络', JOIN: '成员', ABR: '画质', KICK: '成员' }[c] || '系统';
+  }
+
   function log(msg, type, cat, timeStr) {
     const ul = $('#eventLog');
     if (!ul) return;
     const c = String(cat || 'SYS').toLowerCase();
     const li = MU.el('li', 'ev ev-' + c + ' ' + (type || 'info'));
-    li.innerHTML = '<span class="ev-tag">' + MU.escapeHtml(String(cat || 'SYS')) + '</span>' +
-      '<span class="ev-body">' + MU.escapeHtml(msg) + '</span>' +
+    li.innerHTML = '<span class="ev-tag">' + MU.escapeHtml(friendlyCat(cat)) + '</span>' +
+      '<span class="ev-body">' + MU.escapeHtml(friendlyText(msg)) + '</span>' +
       '<time>' + MU.escapeHtml(timeStr || MU.timeText()) + '</time>';
     ul.appendChild(li);
     while (ul.children.length > 60) ul.removeChild(ul.firstChild);
@@ -109,6 +131,33 @@
     if (!el) return;
     el.dataset.state = kind;
     $('#connText').textContent = text || CONN_LABEL[kind] || kind;
+  }
+
+  /* 面向参会者的网络状态：只给结论，数字放到“网络详情”里 */
+  let netWasWeak = false;
+  let netRecoverTimer = null;
+  function applyNetPill(score, gradeText) {
+    if (state.kicked || state.leaving || !state.joined) return;
+    const weak = typeof score === 'number' && (score < 70 || gradeText === '一般' || gradeText === '较差');
+    if (weak) {
+      netWasWeak = true;
+      clearTimeout(netRecoverTimer);
+      netRecoverTimer = null;
+      setConn('reconnecting', '网络较弱，正在调整画质');
+      return;
+    }
+    if (netWasWeak) {
+      netWasWeak = false;
+      setConn('connected', '网络已恢复');
+      netRecoverTimer = setTimeout(() => {
+        netRecoverTimer = null;
+        if (state.joined && !state.reconnecting) setConn('connected', '网络良好');
+      }, 4000);
+      return;
+    }
+    if (!netRecoverTimer && !state.reconnecting) {
+      setConn(state.watchOnly ? 'watch' : 'connected');
+    }
   }
 
   function showStageState(kind, title, desc) {
@@ -500,7 +549,7 @@
     } else {
       $('#serverView').textContent = '--';
     }
-    $('#serverLink').href = 'monitor.html?room=' + encodeURIComponent(state.room);
+    $('#serverLink').href = 'lab/monitor.html?room=' + encodeURIComponent(state.room);
 
     for (const uid of active.keys()) {
       if (uid === state.uid || state.kickedUids.has(displayName(uid))) continue;
@@ -529,15 +578,24 @@
       const last = sampler && sampler.last;
       const shown = displayName(r.member);
       const initial = (shown || '?').trim().charAt(0).toUpperCase() || '?';
+      const isLab = !!(window.MEET && MEET.isLab);
+      // 普通模式只给结论（网络良好 / 网络较弱），工程数字留给 RTC Lab
+      const sub = r.viewer
+        ? '仅观看 · 未推流'
+        : isLab
+          ? (last ? MU.fmtKbps(last.bitrate) + (last.role === 'pub' ? ' · 上行' : ' · 下行') : '采样中…')
+          : (last ? (last.score >= 70 ? '网络良好' : '网络较弱') : '连接中…');
+      const badgeText = r.viewer ? '观看' : (last ? (isLab ? last.grade.text : (last.score >= 70 ? '良好' : '较弱')) : '--');
+      const badgeCls = r.viewer ? 'muted' : (last ? last.grade.cls : 'muted');
       const li = MU.el('li', 'member' + (state.selected === r.uid ? ' active' : '') + (r.viewer ? ' viewer' : ''));
       li.dataset.uid = r.uid;
       li.innerHTML =
         '<span class="member-avatar" aria-hidden="true">' + MU.escapeHtml(initial) + '</span>' +
         '<span class="member-main">' +
           '<span class="member-name">' + MU.escapeHtml(r.self ? shown + '（我）' : shown) + (r.viewer ? '<em>观众</em>' : '') + '</span>' +
-          '<span class="member-sub">' + (r.viewer ? '仅观看 · 未推流' : last ? MU.fmtKbps(last.bitrate) + (last.role === 'pub' ? ' · 上行' : ' · 下行') : '采样中…') + '</span>' +
+          '<span class="member-sub">' + sub + '</span>' +
         '</span>' +
-        '<span class="qbadge ' + (r.viewer ? 'muted' : last ? last.grade.cls : 'muted') + '">' + (r.viewer ? '观看' : last ? last.grade.text : '--') + '</span>' +
+        '<span class="qbadge ' + badgeCls + '">' + badgeText + '</span>' +
         (r.self ? '' : '<button class="member-kick" type="button" title="移出房间" data-kick="' + MU.escapeHtml(r.member) + '">移出</button>');
       ul.appendChild(li);
     });
@@ -992,6 +1050,7 @@
     state.charts.loss.set(h.map((x) => x.lossPct));
     $('#chartBitrateMax').textContent = MU.fmtKbps(s.bitrate);
     $('#abrBox').classList.toggle('sub', state.selected !== 'self');
+    applyNetPill(s.score, s.grade && s.grade.text);
   }
 
   /* ================= 统计循环 ================= */
@@ -1128,6 +1187,15 @@
   }
 
   /* ================= 加入 / 离开 ================= */
+  function rememberMeeting() {
+    try {
+      const list = JSON.parse(localStorage.getItem('meet.recent') || '[]');
+      const rec = { room: state.room, name: state.name, ts: Date.now() };
+      const next = [rec].concat(list.filter((x) => x && x.room !== rec.room)).slice(0, 6);
+      localStorage.setItem('meet.recent', JSON.stringify(next));
+    } catch (e) {}
+  }
+
   function syncUrl() {
     const u = new URL(location.href);
     u.searchParams.set('room', state.room);
@@ -1136,6 +1204,7 @@
     else u.searchParams.delete('netem');
     u.searchParams.delete('eip');
     history.replaceState(null, '', u.toString());
+    rememberMeeting();
   }
 
   function startSpeakerLoop() {
@@ -1248,14 +1317,14 @@
   function switchTab(name) {
     state.tab = name;
     $$('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.tab === name));
-    $$('.pane').forEach((p) => p.classList.toggle('is-active', p.dataset.pane === name));
+    $$('.tab-body .pane').forEach((p) => p.classList.toggle('is-active', p.dataset.pane === name));
     if (name === 'network') Object.values(state.charts).forEach((c) => c.draw());
     syncDock();
   }
   function openSide(tab) {
     $('#sidePanel').classList.remove('hidden');
     $('#app').classList.remove('side-hidden');
-    switchTab(tab || state.tab || 'network');
+    switchTab(tab || state.tab || 'members');
     Object.values(state.charts).forEach((c) => c.draw());
   }
   function closeSide() {
@@ -1268,6 +1337,19 @@
     else openSide(tab);
   }
 
+  /* ================= 网络详情弹层 ================= */
+  function openNetSheet() {
+    const el = $('#netDetailSheet');
+    if (!el) return;
+    el.classList.remove('hidden');
+    renderStats();
+    Object.values(state.charts).forEach((c) => c.draw());
+  }
+  function closeNetSheet() {
+    const el = $('#netDetailSheet');
+    if (el) el.classList.add('hidden');
+  }
+
   /* ================= 演示模式（仅预览） ================= */
 
 
@@ -1278,6 +1360,7 @@
 
   /* ================= 初始化 ================= */
   function init() {
+    document.body.classList.toggle('mode-lab', !!(window.MEET && MEET.mode === 'lab'));
     initCharts();
     initGauge();
     initAbrLadder();
@@ -1292,7 +1375,13 @@
     $('#btnStateRetry').addEventListener('click', manualReconnect);
     $('#btnClearLog').addEventListener('click', () => { $('#eventLog').innerHTML = ''; });
     $('#btnMembers').addEventListener('click', () => toggleSide('members'));
-    $('#btnNet').addEventListener('click', () => toggleSide('network'));
+    $('#btnNet').addEventListener('click', openNetSheet);
+    $('#connStatus').addEventListener('click', openNetSheet);
+    $('#connStatus').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNetSheet(); }
+    });
+    $('#btnCloseNetSheet').addEventListener('click', closeNetSheet);
+    $('#netDetailSheet').addEventListener('click', (e) => { if (e.target === $('#netDetailSheet')) closeNetSheet(); });
     $('#btnCloseSide').addEventListener('click', closeSide);
     $('#btnAbr').addEventListener('click', () => {
       state.abrEnabled = !state.abrEnabled;
@@ -1340,6 +1429,7 @@
       if (!moreMenu.classList.contains('hidden') && !e.target.closest('#moreMenu') && !e.target.closest('#btnMore')) moreMenu.classList.add('hidden');
     });
     $('#menuNetem').addEventListener('click', () => { moreMenu.classList.add('hidden'); openNetemSheet(); });
+    $('#menuNetInfo').addEventListener('click', () => { moreMenu.classList.add('hidden'); openNetSheet(); });
     $('#menuCopy').addEventListener('click', () => { moreMenu.classList.add('hidden'); $('#btnCopy').click(); });
     $('#menuHome').addEventListener('click', () => { location.href = 'index.html'; });
     $('#btnFull').addEventListener('click', () => {
@@ -1364,7 +1454,7 @@
     // 标签页
     $$('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
     // 支持 ?tab=members|events|network 直达某个面板
-    switchTab(/^(members|events|network)$/.test(q.get('tab') || '') ? q.get('tab') : 'network');
+    switchTab(/^(members|events)$/.test(q.get('tab') || '') ? q.get('tab') : 'members');
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {

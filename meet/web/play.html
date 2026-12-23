@@ -1,98 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#F5F6F8" />
-  <title>直播与回放 · SRS Meet</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
-  <link rel="stylesheet" href="css/console.css" />
+<meta charset="utf-8" />
+<title>流媒体回放 · RTC Lab</title>
+<script>location.replace('lab/play.html' + location.search);</script>
 </head>
-<body class="play-page">
-  <header class="topbar">
-    <a class="brand" href="index.html">
-      <span class="brand-mark" aria-hidden="true">S</span>
-      <span>SRS Meet<small>直播与回放</small></span>
-    </a>
-    <nav class="top-nav">
-      <a class="nav-link" href="monitor.html">监控</a>
-      <a class="nav-link active" href="play.html">回放</a>
-      <a class="nav-link" href="test.html">弱网测试</a>
-    </nav>
-    <div class="top-actions">
-      <span id="mediaBadge" class="badge muted">未播放</span>
-      <a class="button-link primary" href="room.html?room=demo&name=alice">进入会议</a>
-    </div>
-  </header>
-
-  <main class="play-main">
-    <section class="panel player-panel">
-      <div class="player-frame">
-        <video id="video" controls playsinline autoplay muted></video>
-        <div id="playerBadge" class="player-badge"><span class="badge muted">等待选择</span></div>
-        <div id="playerEmpty" class="player-empty">
-          从右侧选择一条在线流，或打开 DVR / VOD 回放
-        </div>
-      </div>
-      <div class="player-meta">
-        <b id="metaTitle">未播放</b>
-        <span id="metaType" class="qbadge muted">--</span>
-        <span>分辨率 <b id="metaRes">--</b></span>
-        <span>码率 <b id="metaKbps">--</b></span>
-        <span>延迟 <b id="metaLatency">--</b></span>
-        <span>缓冲 <b id="metaBuffer">--</b></span>
-      </div>
-      <div id="variantTabs" class="rendition-tabs" style="margin-top: 8px"></div>
-      <p id="playHint" class="hint" style="margin-top: 8px">
-        HLS 切片 2s、窗口 6 片；直播端到端延迟通常 4~8s。会议室是 WebRTC 亚秒级链路，这里用于录制与回放验证。
-      </p>
-    </section>
-
-    <aside class="play-side">
-      <section class="panel">
-        <header class="panel-head"><span>播放 HLS 直播流</span><b>原画 / 转码</b></header>
-        <form id="liveForm" class="live-form">
-          <div class="row">
-            <label>应用
-              <input id="liveApp" placeholder="rtc-demo" value="rtc-demo" />
-            </label>
-            <label>流名
-              <input id="liveStream" placeholder="alice-ab12" />
-            </label>
-          </div>
-          <button class="primary" type="submit">播放</button>
-        </form>
-      </section>
-
-      <section class="panel">
-        <header class="panel-head"><span>在线流</span><button id="btnRefresh" class="ghost tiny">刷新</button></header>
-        <ul id="liveList" class="mini-list"><li class="empty">暂无发布中的流</li></ul>
-      </section>
-
-      <section class="panel">
-        <header class="panel-head"><span>DVR 录制</span><b id="dvrHint">--</b></header>
-        <ul id="dvrList" class="mini-list"><li class="empty">暂无录制文件</li></ul>
-      </section>
-
-      <section class="panel">
-        <header class="panel-head"><span>VOD 多码率回放</span><b id="vodHint">--</b></header>
-        <ul id="vodList" class="mini-list"><li class="empty">暂无 VOD</li></ul>
-      </section>
-
-      <section class="panel">
-        <header class="panel-head"><span>生成回放</span><b>FFmpeg</b></header>
-        <p class="hint">
-          录制文件位于 <span class="mono">web/dvr/</span>，执行
-          <span class="mono">scripts/make_vod.sh web/dvr/rtc-demo/xxx.mp4 "标题"</span>
-          生成 640p / 480p / 320p 三档 HLS，本页会自动出现在 VOD 列表。
-        </p>
-      </section>
-    </aside>
-  </main>
-
-  <script src="js/util.js"></script>
-  <script src="js/config.js"></script>
-  <script src="vendor/hls.min.js"></script>
-  <script src="js/play.js"></script>
+<body>
+  <p>正在跳转到 <a href="lab/play.html">RTC Lab · 流媒体回放</a>…</p>
 </body>
 </html>

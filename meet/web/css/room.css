@@ -668,3 +668,30 @@ ul{ padding:0; list-style:none; }
   .conn-dot, .state-ico{ animation:none !important; }
   *{ transition:none !important; }
 }
+
+/* ================= 普通模式 / 实验室模式 ================= */
+/* 普通用户不显示每块画面的码率/分辨率等工程数字 */
+body:not(.mode-lab) .tile-bottom,
+body:not(.mode-lab) .tile-q{ display:none; }
+
+/* 开发向控件只在 RTC Lab 模式出现 */
+.lab-only{ display:none !important; }
+body.mode-lab .lab-only{ display:block !important; }
+body.mode-lab label.check.lab-only,
+body.mode-lab .menu .lab-only{ display:flex !important; }
+
+/* 顶栏网络胶囊可点击，打开网络详情 */
+.conn{ cursor:pointer; }
+.conn:hover{ border-color:rgba(43,92,255,.38); box-shadow:0 0 0 4px rgba(43,92,255,.08); }
+.conn:focus-visible{ outline:none; box-shadow:0 0 0 4px rgba(43,92,255,.16); }
+
+/* 网络详情弹层：把原来的“网络”侧栏原样放进弹层 */
+.net-sheet{ width:min(100%, 520px); }
+.net-sheet .sheet-head{ margin-bottom:14px; }
+.net-sheet .pane.net-pane{
+  position:static; inset:auto; display:block; padding:0;
+  max-height:calc(84vh - 120px); overflow-y:auto;
+}
+.net-sheet .qual-row{ margin-top:8px; }
+.net-sheet .chart-card{ margin-top:12px; }
+

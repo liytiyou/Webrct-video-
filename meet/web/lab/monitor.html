@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F5F6F8" />
+  <title>服务端监控 · RTC Lab</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
+  <link rel="stylesheet" href="../css/console.css" />
+</head>
+<body class="lab-page">
+  <header class="topbar">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>SRS Meet<small>RTC Lab · 开发者模式</small></span>
+    </a>
+    <nav class="top-nav">
+      <a class="nav-link active" href="monitor.html">服务端监控</a>
+      <a class="nav-link" href="weaknet.html">弱网实验</a>
+      <a class="nav-link" href="play.html">流媒体回放</a>
+      <a class="nav-link" href="reports.html">测试报告</a>
+    </nav>
+    <div class="top-actions">
+      <span id="apiBadge" class="badge muted">API 检测中</span>
+      <a class="button-link primary" href="../index.html?mode=user">返回会议</a>
+    </div>
+  </header>
+
+  <main class="monitor-main">
+    <div class="page-head">
+      <div>
+        <p class="lab-eyebrow">RTC LAB / 服务端监控</p>
+        <h1>服务端监控</h1>
+        <p>数据来自服务端接口、弱网网关控制面与媒体索引，每 2 秒刷新。</p>
+      </div>
+      <div class="top-actions" style="margin-left: 0">
+        <span id="roomFilter" class="badge muted hidden"></span>
+        <button id="btnRefresh" class="ghost" type="button">立即刷新</button>
+      </div>
+    </div>
+
+    <!-- 汇总优先 -->
+    <section class="summary-grid" aria-label="服务汇总">
+      <div class="summary-card">
+        <span>服务状态</span>
+        <b id="sHealth">检测中</b>
+        <small id="sHealthSub">正在获取服务数据</small>
+      </div>
+      <div class="summary-card">
+        <span>在线房间</span>
+        <b id="sRooms">0</b>
+        <small>发布中的会议房间</small>
+      </div>
+      <div class="summary-card">
+        <span>在线用户</span>
+        <b id="sUsers">0</b>
+        <small>含推流与观看</small>
+      </div>
+      <div class="summary-card">
+        <span>当前总码率</span>
+        <b id="sBitrate">--</b>
+        <small>接收 + 分发</small>
+      </div>
+      <div class="summary-card">
+        <span>弱网网关</span>
+        <b id="sNetem">--</b>
+        <small id="sNetemSub">--</small>
+      </div>
+      <div class="summary-card">
+        <span>最近 5 分钟异常</span>
+        <b id="sAnomaly">0</b>
+        <small>接口失败 / 网关离线</small>
+      </div>
+    </section>
+
+    <div class="monitor-grid">
+      <div class="monitor-col">
+        <section class="panel">
+          <header class="panel-head"><span>码率趋势</span><b id="chartNow">--</b></header>
+          <canvas id="chartRecv" class="chart-box"></canvas>
+          <div class="legend"><span><i style="background:#2B5CFF"></i>服务端接收 kbps</span><span><i style="background:#00A39C"></i>服务端分发 kbps</span></div>
+          <canvas id="chartSend" class="chart-box" style="height: 64px"></canvas>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>流列表</span><b id="streamHint">--</b></header>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>应用 / 流</th><th>发布</th><th>客户端</th>
+                  <th>接收 kbps</th><th>分发 kbps</th>
+                  <th>视频</th><th>音频</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="streamRows">
+                <tr><td class="empty" colspan="8"><b>当前暂无在线流</b><span>进入会议并开始推流后，这里会显示实时数据。</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>客户端</span><b id="clientHint">--</b></header>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>ID</th><th>IP</th><th>类型</th><th>应用 / 流</th><th>在线</th><th>接收 kbps</th><th>发送 kbps</th></tr>
+              </thead>
+              <tbody id="clientRows">
+                <tr><td class="empty" colspan="7"><b>当前没有连入的客户端</b><span>有人加入会议后，这里会显示推流与观看连接。</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="monitor-col">
+        <section class="panel">
+          <header class="panel-head"><span>服务器运行信息</span><a href="http://127.0.0.1:19972/metrics" target="_blank" rel="noreferrer">Prometheus</a></header>
+          <div id="serverFacts" class="server-facts">
+            <div><span>版本</span><b>--</b></div>
+            <div><span>PID</span><b>--</b></div>
+            <div><span>运行时长</span><b>--</b></div>
+            <div><span>CPU</span><b>--</b></div>
+            <div><span>内存</span><b>--</b></div>
+            <div><span>系统连接</span><b>--</b></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>弱网网关详情</span><b id="netemBadge">检测中</b></header>
+          <div id="netemProfiles" class="profile-grid"></div>
+          <div class="netem-state" style="grid-template-columns: repeat(2, 1fr); margin-top: 10px">
+            <div><span>当前档位</span><b id="nProfile">--</b></div>
+            <div><span>活跃流</span><b id="nFlows">--</b></div>
+            <div><span>接收 / 分发包</span><b id="nPackets">--</b></div>
+            <div><span>丢弃包</span><b id="nDrops">--</b></div>
+          </div>
+          <div class="table-wrap" style="margin-top: 10px">
+            <table class="data-table" style="min-width: 100%">
+              <thead><tr><th>客户端</th><th>在线</th><th>收包</th><th>发包</th><th>丢弃</th></tr></thead>
+              <tbody id="netemRows"><tr><td class="empty" colspan="5"><b>暂无经过网关的流</b><span>在弱网实验中开始测试后，这里会显示每条流的收发包。</span></td></tr></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>会议房间</span><b id="roomCount">0</b></header>
+          <ul id="roomList" class="mini-list"><li class="empty">当前暂无在线房间</li></ul>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>录制 / 回放产物</span><a href="play.html">打开播放页</a></header>
+          <div class="panel-head" style="margin: 4px 0 6px"><span>DVR 录制</span><b id="dvrHint">--</b></div>
+          <ul id="dvrList" class="mini-list"><li class="empty">暂无录制文件</li></ul>
+          <div class="panel-head" style="margin: 12px 0 6px"><span>VOD 回放</span><b id="vodHint">--</b></div>
+          <ul id="vodList" class="mini-list"><li class="empty">暂无 VOD，可用 scripts/make_vod.sh 生成</li></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="../js/util.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/metrics.js"></script>
+  <script src="../js/monitor.js"></script>
+</body>
+</html>

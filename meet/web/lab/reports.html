@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F5F6F8" />
+  <title>测试报告 · RTC Lab</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
+  <link rel="stylesheet" href="../css/console.css" />
+</head>
+<body class="reports-page">
+  <header class="topbar">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span>SRS Meet<small>RTC Lab · 开发者模式</small></span>
+    </a>
+    <nav class="top-nav">
+      <a class="nav-link" href="monitor.html">服务端监控</a>
+      <a class="nav-link" href="weaknet.html">弱网实验</a>
+      <a class="nav-link" href="play.html">流媒体回放</a>
+      <a class="nav-link active" href="reports.html">测试报告</a>
+    </nav>
+    <div class="top-actions">
+      <span id="reportBadge" class="badge muted">加载中</span>
+      <a class="button-link primary" href="../index.html?mode=user">返回会议</a>
+    </div>
+  </header>
+
+  <main class="reports-main">
+    <div class="page-head">
+      <div>
+        <p class="lab-eyebrow">RTC LAB / 测试报告</p>
+        <h1>弱网测试报告</h1>
+        <p>最近一次弱网实验的阶段数据，全部报告落在 tests/results/ 目录。</p>
+      </div>
+      <div class="top-actions" style="margin-left:0">
+        <button id="btnReload" class="ghost" type="button">刷新</button>
+      </div>
+    </div>
+
+    <section id="reportBody" class="reports-body">
+      <div class="panel empty-panel">
+        <b>正在读取最近一次报告…</b>
+      </div>
+    </section>
+
+    <p class="hint">报告文件：<span class="mono">meet/tests/results/weaknet-&lt;run_id&gt;.json</span>，同时提供 <span class="mono">latest.json</span>。</p>
+  </main>
+
+  <script src="../js/util.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/reports.js"></script>
+</body>
+</html>

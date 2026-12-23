@@ -18,6 +18,23 @@
     return proto + '//' + host + ':' + netemPort + '/api' + p;
   }
 
+  // 使用模式：user = 普通会议（默认），lab = 开发者实验室。
+  // 优先级：URL 参数（?mode=lab / ?lab=1 / ?mode=user）> /lab/ 路径 > 上次选择。
+  // 刷新时参数保留在地址栏、lab 页面保留在路径上，因此模式不会丢。
+  function resolveMode() {
+    const forced = q.get('mode') || (q.get('lab') === '1' ? 'lab' : null);
+    if (forced === 'lab' || forced === 'user') {
+      try { localStorage.setItem('meet.mode', forced); } catch (e) {}
+      return forced;
+    }
+    if (/^\/lab(\/|$)/.test(location.pathname)) return 'lab';
+    try {
+      if (localStorage.getItem('meet.mode') === 'lab') return 'lab';
+    } catch (e) {}
+    return 'user';
+  }
+  const mode = resolveMode();
+
   window.MEET = {
     apiBase: apiBase,
     // SRS 8 的 WHIP / WHEP 注册在 HTTP API 端口上（不是静态站点端口）。
@@ -28,6 +45,8 @@
     rtcUdpPort: 18000,
     netemUdpPort: 19000,
     defaultMaxBitrate: 2500000,
+    mode: mode,
+    isLab: mode === 'lab',
     version: '1.0.0',
   };
 })();
