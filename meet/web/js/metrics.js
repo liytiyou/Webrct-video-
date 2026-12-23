@@ -17,8 +17,14 @@
     score -= Math.min(40, Math.max(0, loss - 1) * 4);
     score -= Math.min(25, Math.max(0, rtt - 100) / 16);
     score -= Math.min(15, Math.max(0, jitter - 20) / 4);
-    if (s.fps > 0 && s.fps < 15) score -= 10;
-    if (s.freezes > 0) score -= 8;
+    // 帧率代表“画面在不在动”：丢包低但只有 2fps，用户看到的就是冻屏，所以帧率不足按主权重扣分。
+    // 但几乎没有视频流量时（自己/对方关了摄像头，浏览器只零星发几帧黑屏），不该算成网络差。
+    const fps = s.fps || 0;
+    const noVideo = fps < 3 && (s.videoKbps || 0) < 20;
+    if (noVideo) score -= 5;
+    else if (fps > 0) score -= Math.min(45, Math.max(0, 20 - fps) * 2.2);
+    else score -= 45;
+    if (s.freezes > 0) score -= Math.min(20, s.freezes * 6);
     if (s.qualityLimitationReason === 'bandwidth') score -= 5;
     return Math.max(0, Math.round(score));
   }
@@ -76,13 +82,18 @@
           : V(inVideo, 'bytesReceived', 0) + V(inAudio, 'bytesReceived', 0);
       const frames =
         this.role === 'pub' ? V(outVideo, 'framesEncoded', 0) : V(inVideo, 'framesDecoded', 0);
+      // 只统计视频字节：音频正常但视频为 0，说明本机浏览器根本没有编码/发送视频
+      const videoBytes =
+        this.role === 'pub' ? V(outVideo, 'bytesSent', 0) : V(inVideo, 'bytesReceived', 0);
 
       let dt = 0;
       let bitrate = 0;
+      let videoKbps = 0;
       let fps = 0;
       if (this.prev) {
         dt = Math.max(0.2, (now - this.prev.t) / 1000);
         bitrate = (Math.max(0, bytes - this.prev.bytes) * 8) / 1000 / dt;
+        videoKbps = (Math.max(0, videoBytes - (this.prev.videoBytes || 0)) * 8) / 1000 / dt;
         fps = Math.max(0, frames - this.prev.frames) / dt;
       }
 
@@ -137,6 +148,7 @@
         t: now,
         role: this.role,
         bitrate,
+        videoKbps,
         lossPct: loss,
         lossEma: this.lossEma,
         lostPackets: lossRaw,
@@ -154,12 +166,13 @@
         nack: V(outVideo, 'nackCount', 0) + V(inVideo, 'nackCount', 0),
         pli: V(outVideo, 'pliCount', 0) + V(inVideo, 'pliCount', 0),
         bytes,
+        videoBytes,
         packets: V(video, this.role === 'pub' ? 'packetsSent' : 'packetsReceived', 0),
       };
       s.score = scoreOf(s);
       s.grade = gradeOf(s.score);
 
-      this.prev = { t: now, bytes, frames, lost: V(inVideo, 'packetsLost', 0) + V(inAudio, 'packetsLost', 0), recv: V(inVideo, 'packetsReceived', 0) + V(inAudio, 'packetsReceived', 0) };
+      this.prev = { t: now, bytes, videoBytes, frames, lost: V(inVideo, 'packetsLost', 0) + V(inAudio, 'packetsLost', 0), recv: V(inVideo, 'packetsReceived', 0) + V(inAudio, 'packetsReceived', 0) };
       this.prevRows = rows;
       this.history.push(s);
       if (this.history.length > 120) this.history.shift();

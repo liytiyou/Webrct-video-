@@ -66,6 +66,23 @@ static std::string srs_rtc_member_of(ISrsRequest *req)
     return srs_rtc_query_param(req->param_, "member");
 }
 
+// Whether the session publishes its own stream: the stream name is the member name, or the member
+// name with the random suffix that the room appends. A player subscribes to someone else's stream,
+// so matching a player by stream name would blame the wrong member when kicking.
+static bool srs_rtc_is_publisher(ISrsRequest *req, const std::string &member)
+{
+    if (!req || member.empty() || req->stream_.empty()) {
+        return false;
+    }
+
+    if (req->stream_ == member) {
+        return true;
+    }
+
+    std::string prefix = member + "-";
+    return req->stream_.compare(0, prefix.length(), prefix) == 0;
+}
+
 static bool srs_rtc_member_is_kicked(const std::string &app, const std::string &member)
 {
     if (app.empty() || member.empty()) {
@@ -1148,8 +1165,10 @@ srs_error_t SrsGoApiRtcKickoff::do_serve_http(ISrsHttpResponseWriter *w, ISrsHtt
             continue;
         }
 
+        // Only a publisher owns its stream name. Another member's player session also carries the
+        // kicked stream name, and blaming that owner would close the room host by mistake.
         std::string owner = srs_rtc_member_of(req);
-        if (!owner.empty() && (owner == member || req->stream_ == member)) {
+        if (!owner.empty() && (owner == member || (req->stream_ == member && srs_rtc_is_publisher(req, owner)))) {
             owners.insert(owner);
         }
     }

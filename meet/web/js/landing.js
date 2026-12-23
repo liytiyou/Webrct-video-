@@ -88,7 +88,8 @@
 
   $('#btnCopyLink').addEventListener('click', function () {
     if (!created) return;
-    var link = roomUrl(created.room, created.name);
+    // 只复制房间号：对方的昵称由对方自己填，避免两人同名
+    var link = roomUrl(created.room, '');
     var done = function () {
       $('#btnCopyLink').textContent = '已复制';
       setTimeout(function () { $('#btnCopyLink').textContent = '复制邀请链接'; }, 1800);
@@ -173,8 +174,17 @@
         var app = c && (c.app || (c.url ? String(c.url).split('/')[1] : ''));
         return app && app.indexOf('rtc-') === 0;
       }).length;
-      var n = Object.keys(rooms).length;
-      setService(true, n, users);
+      var roomList = Object.keys(rooms);
+      // /api/v1/clients 只有推流会话，仅观看的观众不会出现在里面；
+      // 在线人数改用房间成员数统计，避免首页少算人。
+      Promise.all(roomList.map(function (r) {
+        return fetchJson(apiBase + '/api/v1/rtc/members/?app=' + encodeURIComponent('rtc-' + r), 2500)
+          .then(function (d) { return d && d.code === 0 && d.members ? d.members.length : 0; })
+          .catch(function () { return 0; });
+      })).then(function (counts) {
+        var total = counts.reduce(function (a, b) { return a + b; }, 0);
+        setService(true, roomList.length, total || users);
+      });
     });
   }
 

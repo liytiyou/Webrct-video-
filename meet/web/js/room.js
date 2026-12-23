@@ -31,6 +31,7 @@
     pubGen: 0,
     pubClosing: false,
     pubStall: 0,
+    videoDead: 0,
     pubLastBytes: 0,
     pubDisconnectTimer: null,
     reconnectTimer: null,
@@ -82,13 +83,19 @@
     if (window.MEET && MEET.isLab) return msg;
     if (/^页面已就绪/.test(msg)) return '已进入会议 ' + state.room;
     if (/WHIP 推流成功/.test(msg)) return '已开始发送视频';
-    if (/^ABR/.test(msg)) return '网络波动，已自动调整画质';
+    // ABR 事件分三类：开启/升档只是说明，只有降档才是网络波动
+    if (/ABR 已开启/.test(msg)) return '已开启自动调节';
+    if (/ABR 已关闭/.test(msg)) return '已切换为固定清晰度';
+    if (/^ABR/.test(msg)) {
+      return /网络恢复/.test(msg) ? '网络恢复，已提升清晰度' : '网络波动，已自动降低清晰度';
+    }
     if (/^上行重连第/.test(msg)) return '连接不稳定，正在重新连接';
     if (/上行重连成功/.test(msg)) return '网络已恢复，连接已重建';
     if (/上行重连失败/.test(msg)) return '重连失败，请点击「重新连接」';
     if (/^发现成员/.test(msg)) return msg.replace(/^发现成员：/, '成员加入：');
     if (/^已订阅/.test(msg)) return msg.replace(/^已订阅/, '已连接 ') + ' 的画面';
     if (/订阅 .* 失败/.test(msg)) return '同伴画面加载失败，正在重试';
+    if (/getDisplayMedia|transient activation/i.test(msg)) return '没能开始屏幕共享：浏览器未授权或共享被取消';
     if (/已断开/.test(msg)) return '连接已断开';
     return msg;
   }
@@ -174,9 +181,24 @@
     if (el) { el.hidden = true; el.dataset.kind = ''; }
   }
 
+  /* SRS 的流名只安全支持 ASCII，中文昵称编码成 “u8 + UTF-8 十六进制” 带上服务端，
+     界面显示时再还原，避免“小明”这类昵称全被剥成 guest。 */
+  function decodeSlug(slug) {
+    const m = /^u8((?:[0-9a-f]{2})+)$/.exec(String(slug || ''));
+    if (!m) return slug;
+    try {
+      const bytes = [];
+      for (let i = 0; i < m[1].length; i += 2) bytes.push(parseInt(m[1].substr(i, 2), 16));
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+      return /[\u0000-\u001f]/.test(text) || !text ? slug : text;
+    } catch (e) {
+      return slug;
+    }
+  }
+
   function displayName(uid) {
     const m = /^(.*)-[a-z0-9]{4}$/.exec(uid || '');
-    return m && m[1] ? m[1] : uid || '成员';
+    return m && m[1] ? decodeSlug(m[1]) : decodeSlug(uid) || '成员';
   }
 
   /* 昵称留空的成员统一显示为“访客 XXXX”，避免一屋子“guest”分不清 */
@@ -190,9 +212,14 @@
   }
 
   function sanitizeRoom(s) { return (s || '').replace(/[^\w-]/g, '').slice(0, 24) || 'demo'; }
-  function asciiName(s) {
-    const v = (s || '').replace(/[^\w-]/g, '').slice(0, 16);
-    return v || 'guest';
+  /* 昵称 → 流名：ASCII 昵称原样保留，含中文等字符时编码成 u8+十六进制 */
+  function memberSlug(s) {
+    const v = (s || '').trim().slice(0, 10);
+    if (!v) return 'guest';
+    if (/^[A-Za-z0-9_-]+$/.test(v)) return v;
+    let hex = '';
+    new TextEncoder().encode(v).forEach((b) => { hex += ('0' + b.toString(16)).slice(-2); });
+    return 'u8' + hex;
   }
 
   /* 每个标签页一个固定的 4 位后缀：
@@ -421,7 +448,7 @@
     const grid = $('#videoGrid');
     const tile = MU.el('div', 'tile' + (isSelf ? ' self' : ''));
     tile.dataset.uid = uid;
-    const shown = displayName(uid);
+    const shown = prettyMember(uid);
     const initial = (shown || '?').trim().charAt(0).toUpperCase() || '?';
     tile.innerHTML =
       '<video autoplay playsinline' + (isSelf ? ' muted' : '') + '></video>' +
@@ -584,7 +611,7 @@
     for (const uid of Array.from(state.subs.keys())) {
       if (!active.has(uid)) {
         removeSubscription(uid);
-        log('成员离开：' + displayName(uid), 'info', 'OUT');
+        log('成员离开：' + prettyMember(uid), 'info', 'OUT');
       }
     }
     renderMembers();
@@ -596,7 +623,7 @@
     ul.innerHTML = '';
     const rows = [{ uid: state.uid, member: state.memberName, self: true }].concat(
       Array.from(state.roster.entries())
-        .map(([key, info]) => ({ uid: key, member: info.member || displayName(key), self: false, viewer: !info.publishing }))
+        .map(([key, info]) => ({ uid: key, member: info.member || prettyMember(key), self: false, viewer: !info.publishing }))
         .filter((row) => row.member && row.member !== state.memberName)
     );
     rows.forEach((r) => {
@@ -681,6 +708,8 @@
   function handleKicked() {
     if (state.kicked) return;
     state.kicked = true;
+    // 被移出后刷新页面不能自动重进（还在 120 秒黑名单里）
+    clearRejoin();
     state.joined = false;
     state.reconnecting = false;
     clearTimeout(state.statsTimer);
@@ -743,13 +772,13 @@
       sub.sampler = new Metrics.StatsSampler(session.pc, 'sub', sub.uid);
       sub.retry = 0;
       sub.stall = 0;
-      log('已订阅 ' + displayName(sub.uid), 'good', 'JOIN');
+      log('已订阅 ' + prettyMember(sub.uid), 'good', 'JOIN');
     } catch (e) {
       if (gen !== sub.gen) return;
       if (e && e.status === 403) { handleKicked(); return; }
       sub.retry++;
       const delay = Math.min(8000, 800 * Math.pow(1.7, sub.retry));
-      log('订阅 ' + displayName(sub.uid) + ' 失败（' + (e.status || e.message) + '），' + Math.round(delay / 1000) + 's 后重试', 'warn', 'NET');
+      log('订阅 ' + prettyMember(sub.uid) + ' 失败（' + (e.status || e.message) + '），' + Math.round(delay / 1000) + 's 后重试', 'warn', 'NET');
       if (sub.retry <= 8 && state.members.has(sub.uid)) sub.timer = setTimeout(() => startSubscription(sub), delay);
     }
   }
@@ -778,7 +807,7 @@
     sub.session = null;
     sub.sampler = null;
     sub.gen++;
-    log('订阅 ' + displayName(sub.uid) + ' 重连：' + reason, 'warn', 'NET');
+    log('订阅 ' + prettyMember(sub.uid) + ' 重连：' + reason, 'warn', 'NET');
     sub.timer = setTimeout(() => startSubscription(sub), 700);
   }
 
@@ -861,6 +890,7 @@
     });
     if (state.abrEnabled) state.abr.enable();
     else state.abr.disable(1200);
+    state.videoDead = 0;
     setConn(state.joined && state.watchOnly ? 'watch' : 'connected');
     hideStageState();
     hideBanner();
@@ -892,7 +922,13 @@
   function schedulePublishReconnect(reason) {
     if (state.leaving || state.reconnecting) return;
     if (!state.joined) return;
-    if (state.watchOnly) return;
+    if (state.watchOnly) {
+      // 仅观看没有上行可重连：别把状态条一直卡在“网络较弱，正在恢复”
+      state.reconnecting = false;
+      hideStageState();
+      setConn('watch');
+      return;
+    }
     state.reconnecting = true;
     state.reconnectAttempts++;
     const attempt = state.reconnectAttempts;
@@ -985,6 +1021,22 @@
     $('#abrBox').classList.toggle('sub', state.selected !== 'self');
   }
 
+  /* 还没开始推流时（未入会 / 仅观看），开关状态也要如实反映到面板上。
+     否则会出现“开关写着 ABR 开、旁边却写着未开启”的自相矛盾。 */
+  function renderAbrIdle() {
+    const on = state.abrEnabled;
+    const lv = Governance.LADDER[1];
+    $('#abrState').textContent = on ? '已开启' : '已关闭';
+    $('#abrReason').textContent = on
+      ? '入会后自动生效 · 起始 L1 ' + lv.kbps + ' kbps'
+      : '固定 1200 kbps，不随网络变化';
+    $('#gaugeLv').textContent = on ? '--' : '关';
+    $$('#abrLadder i').forEach((el) => {
+      el.classList.remove('on');
+      el.classList.remove('current');
+    });
+  }
+
   /* ================= 质量面板 ================= */
   function initCharts() {
     state.charts.bitrate = new Metrics.Sparkline($('#chartBitrate'), { color: '#2B5CFF', min: 0, grid: true, window: 60, maxScale: 1.18 });
@@ -1027,7 +1079,7 @@
     sel.appendChild(self);
     for (const uid of state.members.keys()) {
       if (uid === state.uid) continue;
-      const o = MU.el('option', null, displayName(uid) + '（订阅端）');
+      const o = MU.el('option', null, prettyMember(uid) + '（订阅端）');
       o.value = uid;
       sel.appendChild(o);
     }
@@ -1100,6 +1152,17 @@
       if (gNow) state.lastSelfGrade = gNow;
       if (state.abr) state.abr.update(s);
       const mediaOn = state.localStream && state.localStream.getTracks().some((t) => t.enabled);
+      // 浏览器缺少 H.264 编码器时不报错，只是永远不发视频帧；这里明确告诉用户，避免对方一直黑屏
+      const wantVideo = state.localStream && state.localStream.getVideoTracks().some((t) => t.enabled);
+      if (wantVideo && s.videoBytes === 0) {
+        state.videoDead++;
+        if (state.videoDead === 8) {
+          log('本机浏览器没有编码视频（缺少 H.264 编码器），对方只能听到声音', 'error', 'NET');
+          showBanner('你的浏览器发不出视频画面：请改用 Chrome/Edge 打开，或在 Firefox 里启用 OpenH264 后重进', 'warn');
+        }
+      } else if (s.videoBytes > 0 && state.videoDead) {
+        state.videoDead = 0;
+      }
       if (mediaOn) {
         if (s.bytes > state.pubLastBytes + 100) {
           state.pubLastBytes = s.bytes;
@@ -1215,6 +1278,8 @@
       log('开始共享屏幕', 'info', 'SYS');
     } catch (e) {
       log('屏幕共享失败：' + (e && e.message ? e.message : e), 'warn', 'SYS');
+      // 事件日志默认在右侧面板里，普通用户看不到：共享失败必须在主界面给一次提示。
+      showBanner('没能开始屏幕共享：浏览器未授权或共享被取消，可重试', 'warn');
     }
   }
 
@@ -1228,6 +1293,20 @@
     } catch (e) {}
   }
 
+  /* 刷新页面后自动回到同一场会议：按标签页记一个“刚才在哪个房间”的标记，
+     只有同一个标签页刷新才自动重进，点邀请链接从外部打开仍需手动确认。 */
+  function markRejoin(room) {
+    try { sessionStorage.setItem('meet.rejoin', room || ''); } catch (e) {}
+  }
+
+  function clearRejoin() {
+    try { sessionStorage.removeItem('meet.rejoin'); } catch (e) {}
+  }
+
+  function readRejoin() {
+    try { return sessionStorage.getItem('meet.rejoin') || ''; } catch (e) { return ''; }
+  }
+
   function syncUrl() {
     const u = new URL(location.href);
     u.searchParams.set('room', state.room);
@@ -1237,6 +1316,7 @@
     u.searchParams.delete('eip');
     history.replaceState(null, '', u.toString());
     rememberMeeting();
+    markRejoin(state.room);
   }
 
   function startSpeakerLoop() {
@@ -1251,12 +1331,14 @@
     err.textContent = '';
     state.name = $('#joinName').value.trim() || 'guest';
     state.room = sanitizeRoom($('#joinRoom').value);
+    // 重试入会要重新尝试取设备：上一次可能是“仅观看”，补授权后应该能正常推流
+    state.watchOnly = false;
     const av = $('#userAvatar');
     if (av) av.textContent = (state.name || '我').trim().charAt(0).toUpperCase() || '我';
     const useNetem = $('#joinNetem').checked;
     state.eip = useNetem ? MU.netemEip(MEET.netemUdpPort) : '';
     // 成员标识 = 昵称 + 浏览器固定后缀，避免同名/留空昵称时两人被服务端当成同一个成员
-    state.uid = asciiName(state.name) + '-' + memberSuffix();
+    state.uid = memberSlug(state.name) + '-' + memberSuffix();
     state.memberName = state.uid;
     $('#roomId').textContent = state.room;
     updateNetBadge();
@@ -1288,6 +1370,8 @@
       }
       state.joined = true;
       state.reconnectAttempts = 0;
+      hideStageState();
+      document.documentElement.classList.remove('rejoining');
       startDuration(Date.now());
       startSpeakerLoop();
       await refreshMembers();
@@ -1306,13 +1390,19 @@
         return;
       }
       const msg = e && e.name === 'NotAllowedError' ? '摄像头/麦克风权限被拒绝' : (e && e.message) || String(e);
+      // 入会失败（例如刚离开就立刻重进，服务端旧推流还没释放）必须把
+      // “正在恢复会议…”整块遮罩收掉，否则会永远停在恢复提示上、也看不到失败原因。
+      hideStageState();
+      state.joined = false;
+      state.reconnecting = false;
       err.textContent = '加入失败：' + msg;
       btn.disabled = false;
       btn.textContent = '重新加入';
       setConn('idle');
       log('加入失败：' + msg, 'error', 'SYS');
       if (state.publishSession) { try { state.publishSession.close(); } catch (_) {} state.publishSession = null; }
-      if (!state.localStream) $('#joinOverlay').classList.remove('hidden');
+      document.documentElement.classList.remove('rejoining');
+      $('#joinOverlay').classList.remove('hidden');
     }
   }
 
@@ -1335,6 +1425,7 @@
     state.subs.clear();
     try { if (state.publishSession) state.publishSession.close(); } catch (e) {}
     if (state.localStream) state.localStream.getTracks().forEach((t) => t.stop());
+    clearRejoin();
     location.href = 'index.html';
   }
 
@@ -1397,6 +1488,7 @@
     initCharts();
     initGauge();
     initAbrLadder();
+    renderAbrIdle();
     initNetemProfiles();
     refreshTargetOptions();
 
@@ -1423,6 +1515,9 @@
       if (state.abr) {
         if (state.abrEnabled) state.abr.enable();
         else state.abr.disable(1200);
+      } else {
+        // 还没推流：控制器不存在，也要把面板文案同步过来
+        renderAbrIdle();
       }
     });
     $('#btnNetem').addEventListener('click', openNetemSheet);
@@ -1442,7 +1537,8 @@
     });
     $('#btnCopy').addEventListener('click', async () => {      const u = new URL(location.href);
       u.searchParams.set('room', state.room);
-      if (state.name) u.searchParams.set('name', state.name);
+      // 邀请链接只带房间号：对方的昵称由对方自己填，否则会顶着自己的名字进会
+      u.searchParams.delete('name');
       if (state.eip) u.searchParams.set('netem', '1');
       try {
         await navigator.clipboard.writeText(u.toString());
@@ -1464,7 +1560,11 @@
     $('#menuNetem').addEventListener('click', () => { moreMenu.classList.add('hidden'); openNetemSheet(); });
     $('#menuNetInfo').addEventListener('click', () => { moreMenu.classList.add('hidden'); openNetSheet(); });
     $('#menuCopy').addEventListener('click', () => { moreMenu.classList.add('hidden'); $('#btnCopy').click(); });
-    $('#menuHome').addEventListener('click', () => { location.href = 'index.html'; });
+    // 返回首页也要走完整的离开流程：关掉推流/订阅并清掉“刷新自动重进”标记，
+    // 否则下次进同一房间会被当成刷新，直接自动推流并显示“正在恢复会议…”。
+    $('#menuHome').addEventListener('click', () => { leave(); });
+    const brandLink = document.querySelector('.brand');
+    if (brandLink) brandLink.addEventListener('click', (e) => { e.preventDefault(); leave(); });
     $('#btnFull').addEventListener('click', () => {
       try {
         if (document.fullscreenElement) document.exitFullscreen();
@@ -1494,6 +1594,7 @@
         if (!moreMenu.classList.contains('hidden')) { moreMenu.classList.add('hidden'); return; }
         if (!$('#confirmDialog').classList.contains('hidden')) { closeConfirm(false); return; }
         if (!$('#netemSheet').classList.contains('hidden')) { $('#netemSheet').classList.add('hidden'); return; }
+        if (!$('#netDetailSheet').classList.contains('hidden')) { closeNetSheet(); return; }
       }
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (e.key === 'm' || e.key === 'M') toggleMic();
@@ -1524,7 +1625,15 @@
     setConn('idle');
     log('页面已就绪，房间 ' + state.room + (state.eip ? '，弱网网关 ' + state.eip : '，直连模式'), 'info', 'SYS');
 
-    if (q.get('autostart') === '1' && state.name) setTimeout(join, 300);
+    // 同一标签页刷新（URL 里还带着房间号）→ 自动回到刚才的会议，不用再输一次。
+    // 加入遮罩已经在 head 里被 CSS 藏掉，这里直接开始恢复，界面保持原样。
+    if (q.get('room') && readRejoin() === state.room) {
+      showStageState('reconnecting', '正在恢复会议…', '正在重新连接，画面马上回来');
+      setTimeout(join, 0);
+    } else {
+      document.documentElement.classList.remove('rejoining');
+      if (q.get('autostart') === '1' && state.name) setTimeout(join, 300);
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

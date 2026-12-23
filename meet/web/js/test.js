@@ -9,19 +9,25 @@
   const EIP = USE_NETEM ? MU.netemEip(MEET.netemUdpPort) : '';
   const FORCED_SECONDS = Number(q.get('seconds') || 0);
 
+  /* 对照组码率：与 ABR 最高档一致。720p 采集下真实编码码率在 1~2.5Mbps，
+     所以给链路加带宽上限后，固定码率一定会超出可用带宽，ABR 才有发挥空间。
+     —— 随机丢包（不卡带宽）不是 ABR 能解决的问题，故不作为主场景。 */
+  const FIXED_KBPS = 2500;
+
   const PROFILES = {
     baseline: { name: 'baseline', delay_ms: 0, jitter_ms: 0, loss_pct: 0, bandwidth_kbps: 0 },
-    loss5: { name: 'loss5', delay_ms: 80, jitter_ms: 20, loss_pct: 5, bandwidth_kbps: 1200 },
-    loss15: { name: 'loss15', delay_ms: 150, jitter_ms: 40, loss_pct: 15, bandwidth_kbps: 500 },
+    // 带宽受限两档：上限远低于固定码率目标，链路越窄差距越大
+    cap600: { name: 'cap600', delay_ms: 60, jitter_ms: 15, loss_pct: 0.5, bandwidth_kbps: 600 },
+    cap300: { name: 'cap300', delay_ms: 80, jitter_ms: 20, loss_pct: 1, bandwidth_kbps: 300 },
   };
 
   const PLAN = [
-    { name: 'baseline', profile: PROFILES.baseline, abr: false, seconds: 8, settle: 2.5, label: '正常网络 / 固定码率' },
-    { name: 'loss5-raw', profile: PROFILES.loss5, abr: false, seconds: 8, settle: 2.5, label: '5% 丢包 / 固定码率' },
-    { name: 'loss5-abr', profile: PROFILES.loss5, abr: true, seconds: 8, settle: 3.5, label: '5% 丢包 / ABR' },
-    { name: 'loss15-raw', profile: PROFILES.loss15, abr: false, seconds: 8, settle: 2.5, label: '15% 丢包 / 固定码率' },
-    { name: 'loss15-abr', profile: PROFILES.loss15, abr: true, seconds: 8, settle: 3.5, label: '15% 丢包 / ABR' },
-    { name: 'recovery', profile: PROFILES.baseline, abr: true, seconds: 8, settle: 3.0, label: '恢复 / ABR' },
+    { name: 'baseline', profile: PROFILES.baseline, abr: false, seconds: 6, settle: 3.0, label: '正常网络 / 固定码率' },
+    { name: 'cap600-raw', profile: PROFILES.cap600, abr: false, seconds: 10, settle: 5.0, label: '600kbps 带宽 / 固定码率' },
+    { name: 'cap600-abr', profile: PROFILES.cap600, abr: true, seconds: 10, settle: 6.0, label: '600kbps 带宽 / ABR' },
+    { name: 'cap300-raw', profile: PROFILES.cap300, abr: false, seconds: 10, settle: 5.0, label: '300kbps 带宽 / 固定码率' },
+    { name: 'cap300-abr', profile: PROFILES.cap300, abr: true, seconds: 10, settle: 6.0, label: '300kbps 带宽 / ABR' },
+    { name: 'recovery', profile: PROFILES.baseline, abr: true, seconds: 6, settle: 4.0, label: '恢复 / ABR' },
   ];
 
   const t = {
@@ -238,7 +244,7 @@
     try {
       const cam = await navigator.mediaDevices.getUserMedia({
         audio: true,
-        video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 30 } },
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
       });
       cam.getTracks().forEach((tr) => t.media.addTrack(tr));
       log('摄像头/麦克风就绪（虚拟设备或真实设备）', 'good');
@@ -289,7 +295,7 @@
         if (synth) synth.resize(ss.width, ss.height);
       },
     });
-    t.abr.disable(1200);
+    t.abr.disable(FIXED_KBPS);
     if (!(await waitConnected(t.pub.pc, 15000))) throw new Error('发布端未连接');
     log('发布端已连接', 'good');
 
@@ -354,6 +360,12 @@
     const sub = samples.map((x) => x.sub).filter(Boolean);
     const rtts = sub.map((s) => s.rttMs).filter((v) => v > 0);
     const pick = (arr, f) => avg(arr.map(f));
+    // 卡顿：既有 WebRTC 统计的冻结事件（freezeCount 增量），也有“这一秒完全没有新帧”的秒数。
+    // 两个口径都留着：前者衡量播放端卡了多少次，后者衡量用户实际看到“画面不动”的时长。
+    const freezeEvents = Math.round(sub.reduce((a, s) => a + (s.freezes || 0), 0));
+    const freezeSec = sub.filter((s) => s.fps <= 1).length;
+    const secs = sub.length || 1;
+    const sized = sub.filter((s) => s.width > 0 && s.height > 0);
     return {
       pubKbps: Math.round(pick(pub, (s) => s.bitrate)),
       subKbps: Math.round(pick(sub, (s) => s.bitrate)),
@@ -366,6 +378,12 @@
       fps: Math.round(pick(sub, (s) => s.fps)),
       score: Math.round(pick(sub, (s) => s.score)),
       scoreMin: Math.round(Math.min.apply(null, sub.map((s) => s.score).concat([100]))),
+      freezeEvents: freezeEvents,
+      freezeSec: freezeSec,
+      // 画面可用率：这一阶段里“有画面在动”的秒数占比，比单纯看质量分更直观
+      usablePct: Math.round(((secs - freezeSec) / secs) * 100),
+      avgWidth: sized.length ? Math.round(pick(sized, (s) => s.width)) : 0,
+      avgHeight: sized.length ? Math.round(pick(sized, (s) => s.height)) : 0,
       width: sub.length ? sub[sub.length - 1].width : 0,
       height: sub.length ? sub[sub.length - 1].height : 0,
       abrLevel: samples.length ? samples[samples.length - 1].abr.level : 0,
@@ -405,6 +423,8 @@
       '<td>' + summary.jitterMs + 'ms</td>' +
       '<td>' + summary.fps + '</td>' +
       '<td>' + summary.score + '</td>' +
+      '<td>' + summary.freezeSec + ' s</td>' +
+      '<td>' + summary.usablePct + '%</td>' +
       '<td>' + t.reconnects + '</td>';
     tb.appendChild(tr);
   }
@@ -414,13 +434,17 @@
     log('=== 阶段 ' + (index + 1) + '/' + PLAN.length + '：' + phase.label + ' ===');
     if (phase.abr) {
       t.abr.enable();
-      log('ABR 开启（起始 L1 / 1200kbps），等待收敛');
+      log('ABR 开启（起始 L1 / ' + Governance.LADDER[1].kbps + 'kbps），等待收敛');
     } else {
-      t.abr.disable(1200);
-      log('ABR 关闭，固定 1200kbps');
+      t.abr.disable(FIXED_KBPS);
+      log('ABR 关闭，固定 ' + FIXED_KBPS + 'kbps');
     }
     await setProfile(phase.profile);
     await MU.sleep(phase.settle * 1000);
+    // 先空采一次：否则 settle 的几秒会被算进第一个采样的时间差，
+    // 第一秒的帧率/码率会被摊薄，白白拉低整段成绩。
+    await sampleOnce([]);
+    await MU.sleep(200);
 
     const samples = [];
     const seconds = FORCED_SECONDS || phase.seconds;
@@ -449,6 +473,8 @@
         width: x.sub ? x.sub.width : 0,
         height: x.sub ? x.sub.height : 0,
         score: x.sub ? x.sub.score : 0,
+        freeze: x.sub ? x.sub.freezes : 0,
+        avail: x.pub ? Math.round(x.pub.availableOutgoingKbps || 0) : 0,
         abr_level: x.abr.level,
         abr_kbps: x.abr.kbps,
       })),
@@ -531,12 +557,22 @@
     document.title = 'DONE';
     window.__TEST_DONE__ = true;
     window.__TEST_REPORT__ = report;
+    // 允许直接重跑：否则想换个档位再测一次只能刷新页面
+    t.finished = false;
+    const btn = $('#btnStart');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = ok ? '重新测试' : '重试';
+    }
   }
 
   async function start() {
     if (t.running || t.finished) return;
     t.running = true;
     $('#btnStart').disabled = true;
+    // 重跑时把上一轮的结果标记清掉，对比面板才会重新渲染
+    window.__TEST_DONE__ = false;
+    window.__TEST_REPORT__ = null;
     $('#resultTable tbody').innerHTML = '';
     t.phases = [];
     t.events = [];

@@ -334,6 +334,8 @@ ul{ padding:0; list-style:none; }
   position:absolute; inset:0; z-index:12; display:flex; align-items:center; justify-content:center;
   padding:18px; background:rgba(245,246,248,.88); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); overflow:auto;
 }
+/* 刷新回到原会议时直接保持会议界面，不出现“加入会议”遮罩 */
+.rejoining #joinOverlay{ display:none !important; }
 .join-card, .notice{ width:min(100%, 400px); background:var(--panel); border:1px solid var(--line); border-radius:20px; padding:26px 24px 22px; box-shadow:var(--shadow-lg); }
 .jc-eyebrow{ font-size:10.5px; font-weight:800; letter-spacing:.18em; color:var(--primary); }
 .join-card h2{ margin-top:8px; font-size:22px; font-weight:800; letter-spacing:-.01em; }

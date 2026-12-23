@@ -5,11 +5,15 @@
 
   function esc(s) { return MU.escapeHtml(String(s == null ? '' : s)); }
 
+  // 只跳过缺失/非数字的采样，不能把 0 也一起丢掉：
+  // 卡死的那几秒 fps=0、质量分可能低到个位数，正是报告里最该体现的部分。
   function avg(rows, key) {
     let sum = 0, n = 0;
     rows.forEach((r) => {
-      const v = Number(r[key]);
-      if (isFinite(v) && v > 0) { sum += v; n++; }
+      const raw = r[key];
+      if (raw == null || raw === '') return;
+      const v = Number(raw);
+      if (isFinite(v)) { sum += v; n++; }
     });
     return n ? sum / n : 0;
   }

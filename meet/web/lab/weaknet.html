@@ -67,7 +67,7 @@
               <th>阶段</th><th>网络</th><th>ABR</th>
               <th>上行 kbps</th><th>下行 kbps</th>
               <th>发送丢包</th><th>接收丢包</th>
-              <th>RTT</th><th>抖动</th><th>帧率</th><th>质量分</th><th>重连</th>
+              <th>RTT</th><th>抖动</th><th>帧率</th><th>质量分</th><th>无画面</th><th>画面可用率</th><th>重连</th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -80,8 +80,10 @@
       <header class="panel-head"><span>说明</span></header>
       <ul class="plain-list">
         <li>网关默认监听 UDP 19000，转发到 SRS RTC 18000；控制面 19900。</li>
-        <li>测试阶段：正常 → 5% 丢包/限速 1.2Mbps（固定码率 / ABR）→ 15% 丢包/限速 500kbps（固定码率 / ABR）→ 恢复。</li>
-        <li>ABR 同时调整发送码率与采集分辨率；质量分综合丢包、RTT、抖动、帧率和冻结次数。</li>
+        <li>测试阶段：正常网络 → 600kbps 带宽（固定码率 / ABR）→ 300kbps 带宽（固定码率 / ABR）→ 恢复。</li>
+        <li>对照组固定 2500kbps、720p30 采集：码率故意高于链路可用带宽，用来复现“带宽不足”的拥塞场景。</li>
+        <li>ABR 同时调整发送码率、编码分辨率与帧率；治理收益集中在带宽不足的拥塞场景，单纯随机丢包无法靠降码率解决，不在本实验场景内。</li>
+        <li>结果表里的「无画面」= 这一阶段里完全没有新帧的秒数，「画面可用率」= 有画面在动的秒数占比。</li>
         <li>无头 Firefox 会自动使用虚拟摄像头/麦克风，便于回归测试。</li>
       </ul>
     </section>

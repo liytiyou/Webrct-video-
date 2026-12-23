@@ -14,6 +14,8 @@
     statsTimer: null,
     retry: 0,
     levels: [],
+    ready: false, // 清单已解析成功
+    loadTimer: null, // 加载看门狗
   };
 
   const LIVE_VARIANTS = [
@@ -57,6 +59,9 @@
   function destroy() {
     clearInterval(state.statsTimer);
     state.statsTimer = null;
+    clearTimeout(state.loadTimer);
+    state.loadTimer = null;
+    state.ready = false;
     if (state.hls) {
       try {
         state.hls.destroy();
@@ -119,6 +124,14 @@
     destroy();
     setEmpty('正在加载 HLS…');
     state.retry = 0;
+    state.ready = false;
+    // 源地址 404 / 直播还没开始时，hls.js 会静默重试或停在空白状态。
+    // 12s 还没解析出清单就直接提示“流不可用”，避免用户对着黑屏猜。
+    state.loadTimer = setTimeout(() => {
+      if (state.ready || !state.hls) return;
+      setEmpty('播放失败：流未就绪（可能尚未开始、已结束或地址有误）');
+      setBadge('加载失败', 'bad');
+    }, 12000);
 
     if (window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({
@@ -133,6 +146,9 @@
       hls.attachMedia(video);
 
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        state.ready = true;
+        clearTimeout(state.loadTimer);
+        state.loadTimer = null;
         state.levels = hls.levels || [];
         setEmpty('');
         video.play().catch(() => {});
@@ -148,12 +164,13 @@
         if (!data || !data.fatal) return;
         if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && state.retry < 3) {
           state.retry++;
-          setEmpty('加载失败，' + (state.retry * 2) + 's 后重试（' + (data.details || 'network') + '）');
+          setEmpty('加载失败，' + (state.retry * 2) + 's 后第 ' + state.retry + ' 次重试（' + (data.details || 'network') + '）');
           setTimeout(() => {
-            if (!state.hls) return;
+            // 期间可能已经切到别的流：只允许原实例继续重试
+            if (state.hls !== hls) return;
             try {
-              state.hls.startLoad();
-              setEmpty('');
+              hls.startLoad();
+              setEmpty('正在加载 HLS…');
             } catch (e) {}
           }, state.retry * 2000);
         } else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
@@ -161,6 +178,8 @@
             state.hls.recoverMediaError();
           } catch (e) {}
         } else {
+          clearTimeout(state.loadTimer);
+          state.loadTimer = null;
           setEmpty('播放失败：' + (data.details || data.type || 'unknown') + '（流可能尚未生成切片）');
           setBadge('加载失败', 'bad');
         }
@@ -169,12 +188,17 @@
     }
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      clearTimeout(state.loadTimer);
+      state.loadTimer = null;
+      state.ready = true;
       video.src = url;
       video.play().catch(() => {});
       setEmpty('');
       startStats();
       return;
     }
+    clearTimeout(state.loadTimer);
+    state.loadTimer = null;
     setEmpty('当前浏览器不支持 HLS，请使用 Chrome / Firefox / Edge');
     setBadge('不支持 HLS', 'bad');
   }

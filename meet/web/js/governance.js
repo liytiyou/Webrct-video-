@@ -28,6 +28,8 @@
       this.reason = '等待网络采样';
       this.audioFirst = false;
       this.lastSample = null;
+      // ABR 关闭时实际下发的固定码率：面板要显示真实值，不能复用阶梯码率。
+      this.fixedKbps = 0;
       // 采集源的真实分辨率，用于换算编码器的降采样比例。
       this.baseWidth = 1280;
       this.baseHeight = 720;
@@ -46,10 +48,12 @@
         enabled: this.enabled,
         level: this.level,
         maxLevel: LADDER.length - 1,
-        kbps: lv.kbps,
-        width: lv.w,
-        height: lv.h,
-        fps: lv.fps,
+        // 关闭 ABR 时并不在阶梯上，码率/分辨率是 disable() 直接下发的固定值，
+        // 否则面板会显示成阶梯里的 2000kbps，和真实下发的 1200kbps 对不上。
+        kbps: this.enabled ? lv.kbps : (this.fixedKbps || lv.kbps),
+        width: this.enabled ? lv.w : this.baseWidth,
+        height: this.enabled ? lv.h : this.baseHeight,
+        fps: this.enabled ? lv.fps : 30,
         reason: this.reason,
         audioFirst: this.audioFirst,
       };
@@ -113,6 +117,7 @@
 
     enable() {
       this.enabled = true;
+      this.fixedKbps = 0;
       this.level = 1;
       this.reason = 'ABR 已开启';
       this.stable = 0;
@@ -129,6 +134,7 @@
       // 对照组使用满分辨率档，避免报告里残留上一阶段的自适应档位。
       this.level = 1;
       const kbps = fixedKbps || 2500;
+      this.fixedKbps = kbps;
       if (this.sender) {
         try {
           const p = this.sender.getParameters();
@@ -189,10 +195,16 @@
         return;
       }
 
-      // 升档：连续 6 个采样（约 6s）稳定才升一级，避免震荡。
+      // 升档：连续稳定 + 可用带宽估计支持下一档才升，避免窄链路里“降档→恢复→再撞墙”反复抖动。
+      // 已经掉到音频优先档时放宽到连续 4 个采样，尽快离开“有声音没画面”的状态。
       if (loss < 1.5 && rtt < 180) {
         this.stable++;
-        if (this.stable >= 6 && this.level > 0) {
+        const nextKbps = LADDER[Math.max(0, this.level - 1)].kbps;
+        const avail = sample.availableOutgoingKbps || 0;
+        const fits = !avail || avail > nextKbps * 1.15;
+        // 音频优先档（L7）只是应急落脚点：网络一稳就尽快回到上一档，别停在“有声音没画面”。
+        const need = this.level >= 7 ? 2 : this.level >= 6 ? 4 : 12;
+        if (this.stable >= need && this.level > 0 && fits) {
           this.stable = 0;
           this.setLevel(this.level - 1, '网络恢复，试探升档');
         }
