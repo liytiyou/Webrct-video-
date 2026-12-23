@@ -70,6 +70,10 @@
       throw new SrsRtcError('信令失败 HTTP ' + res.status, res.status, text.slice(0, 400));
     }
     if (!text || text.indexOf('v=') !== 0) {
+      // 被房主移出的成员再次推流/拉流时，SRS 返回 5044 RtcMemberKicked
+      if (text && (text.indexOf('RtcMemberKicked') >= 0 || text.indexOf('5044') >= 0)) {
+        throw new SrsRtcError('你已被移出该会议', 403, text.slice(0, 400));
+      }
       throw new SrsRtcError('信令返回了非法 SDP', res.status, text.slice(0, 400));
     }
     const loc = res.headers.get('Location');

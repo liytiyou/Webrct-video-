@@ -626,6 +626,12 @@
       ul.appendChild(li);
     });
     $('#memberCount').textContent = String(rows.length);
+    const empty = $('#memberEmpty');
+    if (empty) {
+      empty.classList.toggle('hidden', rows.length > 1);
+      const er = $('#emptyRoom');
+      if (er) er.textContent = state.room;
+    }
     const oc = $('#onlineCount');
     if (oc) oc.textContent = rows.length ? String(rows.length) : '0';
   }
@@ -1434,8 +1440,7 @@
       u.searchParams.delete('eip');
       location.href = u.toString();
     });
-    $('#btnCopy').addEventListener('click', async () => {
-      const u = new URL(location.href);
+    $('#btnCopy').addEventListener('click', async () => {      const u = new URL(location.href);
       u.searchParams.set('room', state.room);
       if (state.name) u.searchParams.set('name', state.name);
       if (state.eip) u.searchParams.set('netem', '1');
@@ -1447,6 +1452,7 @@
         prompt('复制邀请链接：', u.toString());
       }
     });
+    $('#btnInviteEmpty').addEventListener('click', () => $('#btnCopy').click());
     $('#statTarget').addEventListener('change', (e) => selectTarget(e.target.value));
 
     // 更多菜单 & 全屏

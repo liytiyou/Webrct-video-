@@ -695,3 +695,14 @@ body.mode-lab .menu .lab-only{ display:flex !important; }
 .net-sheet .qual-row{ margin-top:8px; }
 .net-sheet .chart-card{ margin-top:12px; }
 
+
+/* 成员面板：只有自己时的引导 */
+.member-empty{
+  display:flex; flex-direction:column; gap:6px;
+  padding:16px 14px; margin-bottom:10px;
+  border:1px dashed var(--line); border-radius:12px; background:var(--panel-2);
+}
+.member-empty b{ font-size:13px; font-weight:800; }
+.member-empty p{ font-size:11.5px; color:var(--muted); line-height:1.65; }
+.member-empty #emptyRoom{ font-family:var(--mono); font-weight:700; color:var(--text); }
+.member-empty .link-btn{ align-self:flex-start; font-size:11.5px; }
