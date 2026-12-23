@@ -76,6 +76,26 @@
     $('#banner').className = 'banner hidden';
   }
 
+  // ---------- 右侧抽屉：成员 / 质量 ----------
+  function setSideTab(tab) {
+    const stats = tab === 'stats';
+    $('#tabMembers').classList.toggle('active', !stats);
+    $('#tabStats').classList.toggle('active', stats);
+    $('#paneMembers').classList.toggle('hidden', stats);
+    $('#paneStats').classList.toggle('hidden', !stats);
+    // 曲线在隐藏状态拿不到画布宽度，展开后补一次重绘。
+    requestAnimationFrame(() => Object.values(state.charts).forEach((c) => c.draw()));
+  }
+
+  function openSide(tab) {
+    $('#sidePanel').classList.remove('closed');
+    setSideTab(tab);
+  }
+
+  function closeSide() {
+    $('#sidePanel').classList.add('closed');
+  }
+
   function setPubBadge(text, cls) {
     const el = $('#pubState');
     el.textContent = text;
@@ -367,6 +387,7 @@
     if (state.kicked) return;
     state.kicked = true;
     state.joined = false;
+    document.body.classList.remove('joined');
     state.reconnecting = false;
     clearTimeout(state.statsTimer);
     clearTimeout(state.memberTimer);
@@ -908,6 +929,7 @@
       }
       state.joined = true;
       state.reconnectAttempts = 0;
+      document.body.classList.add('joined');
       $('#controlHint').textContent = '房间 ' + state.room + ' · ' + state.uid;
       await refreshMembers();
       statsLoop();
@@ -994,8 +1016,33 @@
     $('#btnReconnect').addEventListener('click', manualReconnect);
     $('#btnClearLog').addEventListener('click', () => ($('#eventLog').innerHTML = ''));
     $('#btnStats').addEventListener('click', () => {
-      const hidden = $('#sidePanel').classList.toggle('hidden');
-      $('#btnStats').classList.toggle('active', !hidden);
+      if ($('#sidePanel').classList.contains('closed') || $('#paneStats').classList.contains('hidden')) {
+        openSide('stats');
+        $('#btnStats').classList.add('active');
+      } else {
+        closeSide();
+        $('#btnStats').classList.remove('active');
+      }
+    });
+    $('#btnMembers').addEventListener('click', () => {
+      if ($('#sidePanel').classList.contains('closed') || !$('#paneStats').classList.contains('hidden')) {
+        openSide('members');
+        $('#btnMembers').classList.add('active');
+      } else {
+        closeSide();
+        $('#btnMembers').classList.remove('active');
+      }
+    });
+    $('#tabMembers').addEventListener('click', () => setSideTab('members'));
+    $('#tabStats').addEventListener('click', () => {
+      setSideTab('stats');
+      $('#btnStats').classList.add('active');
+      $('#btnMembers').classList.remove('active');
+    });
+    $('#btnDrawerClose').addEventListener('click', () => {
+      closeSide();
+      $('#btnStats').classList.remove('active');
+      $('#btnMembers').classList.remove('active');
     });
     $('#btnAbr').addEventListener('click', () => {
       state.abrEnabled = !state.abrEnabled;

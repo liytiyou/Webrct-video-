@@ -10,17 +10,18 @@
   <header class="topbar">
     <a class="brand" href="index.html">
       <span class="brand-mark">S</span>
-      <span>SRS Meet<small>WebRTC · 弱网治理</small></span>
+      <span class="brand-name">SRS Meet</span>
     </a>
-    <div class="room-meta">
-      <span>房间</span><b id="roomId">--</b>
-      <button id="btnCopy" class="ghost small" title="复制邀请链接">邀请链接</button>
-    </div>
+
+    <button id="btnCopy" class="room-chip" title="复制邀请链接">
+      <i></i><b id="roomId">--</b><small>复制邀请</small>
+    </button>
+
+    <span id="controlHint" class="hint-inline"></span>
+
     <div class="top-actions">
       <span id="netBadge" class="badge">直连</span>
       <span id="pubState" class="badge muted">未加入</span>
-      <button id="btnNetem" class="ghost">弱网演练</button>
-      <button id="btnLeave" class="danger">离开</button>
     </div>
   </header>
 
@@ -28,20 +29,12 @@
     <section class="stage">
       <div id="videoGrid" class="video-grid"></div>
 
-      <div id="kickedOverlay" class="overlay hidden">
-        <div class="join-card kicked-card">
-          <div class="kicked-icon">⛔</div>
-          <h2>你已被移出房间</h2>
-          <p class="sub">房主把你移出了房间，服务端已断开你的推流与观看连接，120 秒内无法重新加入。</p>
-          <button id="btnKickedHome" class="primary block">返回首页</button>
-        </div>
-      </div>
-
       <div id="joinOverlay" class="overlay">
         <div class="join-card">
+          <span class="join-eyebrow">实时音视频</span>
           <h2>加入会议</h2>
-          <p class="sub">WebRTC 实时通话 · 多人房间 · 弱网自适应</p>
-          <label>显示名称
+          <p class="sub">填个名字就能进，房间里的其他人会自动出现在画面上。</p>
+          <label>你的名字
             <input id="joinName" maxlength="20" placeholder="例如 alice" />
           </label>
           <label>房间号
@@ -49,80 +42,115 @@
           </label>
           <label class="check">
             <input type="checkbox" id="joinNetem" />
-            <span>启用弱网模拟网关（可在会中切换丢包 / 延迟 / 限速）</span>
+            <span>启用弱网模拟（会中可切换丢包 / 延迟 / 限速）</span>
           </label>
-          <button id="btnJoin" class="primary block">加入会议</button>
+          <button id="btnJoin" class="primary block">进入房间</button>
           <p id="joinError" class="error"></p>
-          <p class="hint">点击加入后才会申请摄像头与麦克风权限。局域网 HTTP 访问可能被浏览器限制，本机 localhost 不受影响。没有摄像头/麦克风的电脑会自动以“仅观看”模式加入。</p>
+          <p class="hint">没有摄像头或麦克风也能进，会自动以“仅观看”模式加入。</p>
+        </div>
+      </div>
+
+      <div id="kickedOverlay" class="overlay hidden">
+        <div class="join-card kicked-card">
+          <div class="kicked-icon">⛔</div>
+          <h2>你已被移出房间</h2>
+          <p class="sub">房主断开了你的连接，120 秒内不能重新加入。</p>
+          <button id="btnKickedHome" class="primary block">返回首页</button>
         </div>
       </div>
     </section>
+  </main>
 
-    <aside id="sidePanel" class="side">
-      <section class="panel stats-panel">
-        <header class="panel-head">
-          <span>实时质量</span>
-          <select id="statTarget" class="mini-select"></select>
-        </header>
-        <div class="score-row">
+  <aside id="sidePanel" class="side closed">
+    <header class="side-head">
+      <div class="side-tabs">
+        <button id="tabMembers" class="side-tab active">成员 <b id="memberCount">0</b></button>
+        <button id="tabStats" class="side-tab">质量</button>
+      </div>
+      <button id="btnDrawerClose" class="icon-btn" title="收起">✕</button>
+    </header>
+
+    <div class="side-body">
+      <section id="paneMembers" class="pane">
+        <ul id="memberList" class="member-list"></ul>
+        <p class="pane-hint">房主可点“移出”立刻断开对方连接，120 秒内不能再进。</p>
+      </section>
+
+      <section id="paneStats" class="pane hidden">
+        <div class="q-head">
           <div id="scoreRing" class="score-ring" style="--p:0">
             <div class="score-inner"><b id="scoreVal">--</b><span>分</span></div>
           </div>
-          <div class="score-meta">
+          <div class="q-meta">
+            <select id="statTarget" class="mini-select"></select>
             <span id="scoreGrade" class="qbadge">等待采样</span>
             <small id="scoreRole">发布端</small>
             <small id="scoreCodec">codec --</small>
           </div>
         </div>
+
         <div class="kpis">
           <div class="kpi"><span>码率</span><b id="kBitrate">--</b></div>
-          <div class="kpi"><span>RTT</span><b id="kRtt">--</b></div>
-          <div class="kpi"><span>丢包</span><b id="kLoss">--</b></div>
-          <div class="kpi"><span>抖动</span><b id="kJitter">--</b></div>
           <div class="kpi"><span>帧率</span><b id="kFps">--</b></div>
-          <div class="kpi"><span>分辨率</span><b id="kRes">--</b></div>
+          <div class="kpi"><span>延时</span><b id="kRtt">--</b></div>
+          <div class="kpi"><span>丢包</span><b id="kLoss">--</b></div>
         </div>
-        <div class="charts">
-          <div class="chart-row"><span>码率</span><canvas id="chartBitrate"></canvas><b id="chartBitrateMax">--</b></div>
-          <div class="chart-row"><span>丢包</span><canvas id="chartLoss"></canvas><b id="chartLossMax">--</b></div>
-          <div class="chart-row"><span>RTT</span><canvas id="chartRtt"></canvas><b id="chartRttMax">--</b></div>
-          <div class="chart-row"><span>帧率</span><canvas id="chartFps"></canvas><b id="chartFpsMax">--</b></div>
-        </div>
-        <div id="abrBox" class="abr-box">
-          <div class="abr-head">
-            <span>发送端 ABR</span>
-            <b id="abrState">未开启</b>
+
+        <details class="more">
+          <summary>更多指标与曲线</summary>
+          <div class="kpis compact">
+            <div class="kpi"><span>抖动</span><b id="kJitter">--</b></div>
+            <div class="kpi"><span>分辨率</span><b id="kRes">--</b></div>
           </div>
-          <div class="abr-ladder" id="abrLadder"></div>
-          <small id="abrReason">--</small>
-        </div>
-        <div class="serverside">
-          <span>服务端视角</span>
-          <b id="serverView">--</b>
-          <a id="serverLink" href="monitor.html" target="_blank">监控面板 →</a>
-        </div>
-      </section>
 
-      <section class="panel">
-        <header class="panel-head"><span>成员</span><b id="memberCount">0</b></header>
-        <ul id="memberList" class="member-list"></ul>
-      </section>
+          <div class="charts">
+            <div class="chart-row"><span>码率</span><canvas id="chartBitrate"></canvas><b id="chartBitrateMax">--</b></div>
+            <div class="chart-row"><span>丢包</span><canvas id="chartLoss"></canvas><b id="chartLossMax">--</b></div>
+            <div class="chart-row"><span>RTT</span><canvas id="chartRtt"></canvas><b id="chartRttMax">--</b></div>
+            <div class="chart-row"><span>帧率</span><canvas id="chartFps"></canvas><b id="chartFpsMax">--</b></div>
+          </div>
 
-      <section class="panel log-panel">
-        <header class="panel-head"><span>事件</span><button id="btnClearLog" class="ghost tiny">清空</button></header>
-        <ul id="eventLog" class="event-log"></ul>
+          <div id="abrBox" class="abr-box">
+            <div class="abr-head">
+              <span>自适应码率</span>
+              <b id="abrState">未开启</b>
+              <button id="btnAbr" class="mini-toggle active"><span class="dot"></span><span>ABR 开</span></button>
+            </div>
+            <div id="abrLadder" class="abr-ladder"></div>
+            <small id="abrReason">--</small>
+          </div>
+
+          <div class="server-line">
+            <span>服务端</span>
+            <b id="serverView">--</b>
+            <a id="serverLink" href="monitor.html" target="_blank">监控 →</a>
+          </div>
+        </details>
+
+        <div class="pane-actions">
+          <button id="btnReconnect" class="ghost tiny">重新连接</button>
+          <button id="btnNetem" class="ghost tiny">弱网演练</button>
+        </div>
+
+        <details class="more">
+          <summary>事件日志</summary>
+          <ul id="eventLog" class="event-log"></ul>
+          <button id="btnClearLog" class="ghost tiny block">清空日志</button>
+        </details>
       </section>
-    </aside>
-  </main>
+    </div>
+  </aside>
 
   <footer class="controlbar">
-    <button id="btnMic" class="ctrl" title="麦克风 (M)"><span class="ico">🎙</span><span>麦克风</span></button>
-    <button id="btnCam" class="ctrl" title="摄像头 (V)"><span class="ico">📷</span><span>摄像头</span></button>
-    <button id="btnStats" class="ctrl active" title="显示/隐藏质量面板"><span class="ico">📈</span><span>质量面板</span></button>
-    <button id="btnAbr" class="ctrl active" title="自适应码率"><span class="ico">⚡</span><span>ABR 开</span></button>
-    <button id="btnReconnect" class="ctrl" title="立即重连"><span class="ico">⟳</span><span>重连</span></button>
-    <div class="control-spacer"></div>
-    <span id="controlHint" class="hint-inline">未加入会议</span>
+    <div class="control-pill">
+      <button id="btnMic" class="ctrl" title="麦克风 (M)"><span class="ico">🎙</span><span>麦克风</span></button>
+      <button id="btnCam" class="ctrl" title="摄像头 (V)"><span class="ico">📷</span><span>摄像头</span></button>
+      <span class="ctrl-sep"></span>
+      <button id="btnMembers" class="ctrl" title="成员列表"><span class="ico">👥</span><span>成员</span></button>
+      <button id="btnStats" class="ctrl" title="实时质量"><span class="ico">📈</span><span>质量</span></button>
+      <span class="ctrl-sep"></span>
+      <button id="btnLeave" class="ctrl leave" title="离开会议"><span class="ico">⏻</span><span>离开</span></button>
+    </div>
   </footer>
 
   <div id="netemSheet" class="sheet hidden">
@@ -130,7 +158,7 @@
       <header class="sheet-head">
         <div>
           <h3>弱网演练</h3>
-          <p>用户态 UDP 网关，无需 root / tc。修改立即作用于两条 WebRTC 连接。</p>
+          <p>用户态 UDP 网关，无需 root / tc，切换后立即作用于两条 WebRTC 连接。</p>
         </div>
         <button id="btnCloseSheet" class="ghost">关闭</button>
       </header>
@@ -139,7 +167,7 @@
         <div><span>网关</span><b id="nState">检测中…</b></div>
         <div><span>当前档位</span><b id="nProfile">--</b></div>
         <div><span>活跃流</span><b id="nFlows">--</b></div>
-        <div><span>丢包/限速丢弃</span><b id="nDrops">--</b></div>
+        <div><span>丢弃</span><b id="nDrops">--</b></div>
         <div><span>上/下行包量</span><b id="nPackets">--</b></div>
         <div><span>运行时长</span><b id="nUptime">--</b></div>
       </div>
@@ -147,7 +175,7 @@
         <button id="btnJoinNetem" class="primary">以弱网模式重新加入</button>
         <button id="btnJoinDirect" class="ghost">切回直连</button>
       </div>
-      <p class="hint">若尚未经过网关，先“以弱网模式重新加入”，否则档位只影响网关上的其他流。</p>
+      <p class="hint">若当前还是直连，先“以弱网模式重新加入”，档位才会作用在自己的流上。</p>
     </div>
   </div>
 

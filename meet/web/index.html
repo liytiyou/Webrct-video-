@@ -24,41 +24,38 @@
     <section class="hero">
       <div>
         <span class="eyebrow">SRS 8.0 · SFU · 用户态弱网网关</span>
-        <h1>把实时音视频的<br /><em>弱网治理</em>做成可观测的实验台</h1>
+        <h1>实时音视频<br /><em>弱网治理</em>实验台</h1>
         <p class="hero-lead">
-          从摄像头采集、WHIP 推流、WHEP 分发，到 RTC 转 RTMP、DVR 录制、HLS 多码率回放，
-          再到丢包 / 抖动 / 延迟 / 限速下的自适应码率与断线重连，全链路都在本机可复现。
+          摄像头采集 → WHIP 推流 → SFU 分发 → RTC 转 RTMP / DVR / HLS 回放，
+          再叠加丢包、抖动、延迟、限速下的自适应码率与断线重连，全链路本机可复现。
         </p>
         <div class="hero-tags">
-          <span class="tag">WHIP / WHEP 信令</span>
+          <span class="tag">WHIP / WHEP</span>
           <span class="tag">多人房间 SFU</span>
-          <span class="tag">getStats 质量评分</span>
-          <span class="tag">ABR 8 档阶梯</span>
-          <span class="tag">断线重连 + 看门狗</span>
-          <span class="tag">FFmpeg 录制 / 转码</span>
-          <span class="tag">HLS 直播 / 回放</span>
-          <span class="tag">弱网自动化测试</span>
+          <span class="tag">质量评分</span>
+          <span class="tag">ABR 阶梯</span>
+          <span class="tag">断线重连</span>
+          <span class="tag">DVR / HLS</span>
         </div>
       </div>
 
       <form id="quickJoin" class="quick-join">
-        <h3>快速加入房间</h3>
-        <p class="hint">同一房间的成员会自动通过 SRS API 发现，并互相订阅。</p>
+        <h3>快速加入</h3>
+        <p class="hint">同一房间的人会自动互相发现并订阅。</p>
         <div class="quick-row">
-          <label>显示名称
+          <label>名字
             <input id="qName" maxlength="20" placeholder="alice" value="alice" />
           </label>
-          <label>房间号
+          <label>房间
             <input id="qRoom" maxlength="32" placeholder="demo" value="demo" />
           </label>
         </div>
         <label class="check">
           <input type="checkbox" id="qNetem" />
-          <span>经过弱网网关（UDP 19000），可在会中切换丢包 / 延迟 / 限速</span>
+          <span>经过弱网网关（会中可切换丢包 / 延迟 / 限速）</span>
         </label>
         <div class="actions">
-          <button class="primary" type="submit">加入会议</button>
-          <a class="button-link ghost" href="test.html">跑弱网测试</a>
+          <button class="primary" type="submit">进入会议</button>
         </div>
       </form>
     </section>
@@ -97,8 +94,8 @@
       </a>
     </section>
 
-    <section class="panel">
-      <header class="panel-head"><span>三步实现</span><b>链路 / 媒体 / 治理</b></header>
+    <details class="panel fold-panel">
+      <summary class="panel-head"><span>实现思路</span><b>链路 / 媒体 / 治理 · 点击展开</b></summary>
       <div class="steps">
         <div class="step">
           <div class="step-head"><span class="step-num">1</span><b>打通通话链路</b></div>
@@ -128,10 +125,8 @@
           </ul>
         </div>
       </div>
-    </section>
 
-    <section class="panel">
-      <header class="panel-head"><span>数据流</span><b>一条 WebRTC 流如何变成可回放的媒体资产</b></header>
+      <h4 class="fold-sub">一条 WebRTC 流的去向</h4>
       <div class="arch">
         <div class="arch-node"><b>浏览器采集</b><small>H.264 / Opus<br />getUserMedia</small></div>
         <div class="arch-arrow">→</div>
@@ -145,7 +140,7 @@
         <div class="arch-arrow">→</div>
         <div class="arch-node"><b>回放与观测</b><small>HLS 多码率<br />监控 / 报告</small></div>
       </div>
-    </section>
+    </details>
 
     <section class="panel">
       <header class="panel-head"><span>正在进行的房间</span><button id="btnRefresh" class="ghost tiny">刷新</button></header>
