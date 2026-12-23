@@ -179,10 +179,36 @@
     return m && m[1] ? m[1] : uid || '成员';
   }
 
+  /* 昵称留空的成员统一显示为“访客 XXXX”，避免一屋子“guest”分不清 */
+  function prettyMember(id) {
+    const base = displayName(id);
+    if (base === 'guest') {
+      const m = /-([a-z0-9]{4})$/.exec(id || '');
+      return '访客 ' + (m ? m[1].toUpperCase() : '');
+    }
+    return base;
+  }
+
   function sanitizeRoom(s) { return (s || '').replace(/[^\w-]/g, '').slice(0, 24) || 'demo'; }
   function asciiName(s) {
     const v = (s || '').replace(/[^\w-]/g, '').slice(0, 16);
     return v || 'guest';
+  }
+
+  /* 每个标签页一个固定的 4 位后缀：
+     - 同浏览器开两个标签页也各有独立标识，昵称相同或留空不会互相顶掉
+     - 同一标签页刷新后标识不变，被移出的 120 秒限制仍然有效 */
+  function memberSuffix() {
+    try {
+      let s = sessionStorage.getItem('meet.memberSuffix');
+      if (!/^[a-z0-9]{4}$/.test(s || '')) {
+        s = MU.rand4();
+        sessionStorage.setItem('meet.memberSuffix', s);
+      }
+      return s;
+    } catch (e) {
+      return MU.rand4();
+    }
   }
 
   /* 房间时长 */
@@ -532,7 +558,7 @@
     const roster = new Map();
     active.forEach((v, streamName) => {
       if (streamName === state.uid) return;
-      roster.set(streamName, { publishing: true, member: displayName(streamName) });
+      roster.set(streamName, { publishing: true, member: streamName });
     });
     clients.forEach((m) => {
       if (!m || !m.name || m.name === state.memberName) return;
@@ -552,7 +578,7 @@
     $('#serverLink').href = 'lab/monitor.html?room=' + encodeURIComponent(state.room);
 
     for (const uid of active.keys()) {
-      if (uid === state.uid || state.kickedUids.has(displayName(uid))) continue;
+      if (uid === state.uid || state.kickedUids.has(uid)) continue;
       if (!state.subs.has(uid)) createSubscription(uid);
     }
     for (const uid of Array.from(state.subs.keys())) {
@@ -576,7 +602,7 @@
     rows.forEach((r) => {
       const sampler = r.self ? state.pubSampler : state.subs.get(r.uid) && state.subs.get(r.uid).sampler;
       const last = sampler && sampler.last;
-      const shown = displayName(r.member);
+      const shown = prettyMember(r.member);
       const initial = (shown || '?').trim().charAt(0).toUpperCase() || '?';
       const isLab = !!(window.MEET && MEET.isLab);
       // 普通模式只给结论（网络良好 / 网络较弱），工程数字留给 RTC Lab
@@ -606,8 +632,8 @@
 
   /* ================= 移出成员（房主操作） ================= */
   async function kickMember(member) {
-    if (!member || member === state.memberName || state.kicked) return;
-    const label = displayName(member);
+    if (!member || member === state.uid || state.kicked) return;
+    const label = prettyMember(member);
     const ok = await askConfirm(
       '移出成员',
       '把「' + label + '」移出房间？对方会立即断开推流与观看连接，并在 120 秒内无法重新加入。',
@@ -629,10 +655,10 @@
         if (info.member === member || key === member) state.roster.delete(key);
       });
       Array.from(state.members.keys()).forEach((uid) => {
-        if (displayName(uid) === member) state.members.delete(uid);
+        if (uid === member) state.members.delete(uid);
       });
       Array.from(state.subs.keys()).forEach((uid) => {
-        if (displayName(uid) === member) removeSubscription(uid);
+        if (uid === member) removeSubscription(uid);
       });
       renderMembers();
       refreshTargetOptions();
@@ -683,7 +709,7 @@
     state.subs.set(uid, sub);
     makeTile(uid, false);
     refreshTargetOptions();
-    log('发现成员：' + displayName(uid) + '，开始拉流', 'info', 'JOIN');
+    log('发现成员：' + prettyMember(uid) + '，开始拉流', 'info', 'JOIN');
     startSubscription(sub);
   }
 
@@ -1223,8 +1249,9 @@
     if (av) av.textContent = (state.name || '我').trim().charAt(0).toUpperCase() || '我';
     const useNetem = $('#joinNetem').checked;
     state.eip = useNetem ? MU.netemEip(MEET.netemUdpPort) : '';
-    state.memberName = asciiName(state.name);
-    state.uid = state.memberName + '-' + MU.rand4();
+    // 成员标识 = 昵称 + 浏览器固定后缀，避免同名/留空昵称时两人被服务端当成同一个成员
+    state.uid = asciiName(state.name) + '-' + memberSuffix();
+    state.memberName = state.uid;
     $('#roomId').textContent = state.room;
     updateNetBadge();
     syncUrl();
