@@ -1,244 +1,141 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SRS Meet · WebRTC 弱网治理实验台</title>
-  <link rel="stylesheet" href="css/app.css" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#FFFFFF" />
+<title>SRS Meet · 打开浏览器，随时开会</title>
+<meta name="description" content="SRS Meet —— 不用安装，打开浏览器输入房间号就能加入的在线视频会议。" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
+<link rel="stylesheet" href="css/landing.css" />
 </head>
-<body class="landing-page">
-  <header class="topbar">
-    <a class="brand" href="index.html">
-      <span class="brand-mark">S</span>
-      <span>SRS Meet<small>WebRTC · 媒体处理 · 弱网治理</small></span>
+<body>
+<div class="page-bg" aria-hidden="true"></div>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="index.html" aria-label="SRS Meet">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+          <rect x="4" y="13" width="4" height="7" rx="2" fill="#fff" opacity=".5"/>
+          <rect x="10" y="9" width="4" height="11" rx="2" fill="#fff" opacity=".78"/>
+          <rect x="16" y="4" width="4" height="16" rx="2" fill="#fff"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">SRS Meet</span>
+        <span class="brand-sub">在线视频会议</span>
+      </span>
     </a>
-    <div class="top-actions">
-      <a class="button-link ghost" href="monitor.html">监控面板</a>
-      <a class="button-link ghost" href="play.html">HLS 回放</a>
-      <a class="button-link ghost" href="test.html">弱网测试</a>
-      <a class="button-link primary" href="room.html?room=demo&name=alice">进入会议</a>
+    <div class="header-cta">
+      <a class="btn btn-sm btn-primary" href="#quickJoin">进入会议 <span class="arr" aria-hidden="true">→</span></a>
     </div>
-  </header>
+  </div>
+</header>
 
-  <main class="landing-main">
+<main>
+  <div class="container">
+
+    <!-- ===== Hero + 加入会议 ===== -->
     <section class="hero">
-      <div>
-        <span class="eyebrow">SRS 8.0 · SFU · 用户态弱网网关</span>
-        <h1>实时音视频<br /><em>弱网治理</em>实验台</h1>
-        <p class="hero-lead">
-          摄像头采集 → WHIP 推流 → SFU 分发 → RTC 转 RTMP / DVR / HLS 回放，
-          再叠加丢包、抖动、延迟、限速下的自适应码率与断线重连，全链路本机可复现。
-        </p>
-        <div class="hero-tags">
-          <span class="tag">WHIP / WHEP</span>
-          <span class="tag">多人房间 SFU</span>
-          <span class="tag">质量评分</span>
-          <span class="tag">ABR 阶梯</span>
-          <span class="tag">断线重连</span>
-          <span class="tag">DVR / HLS</span>
-        </div>
-      </div>
+      <span class="eyebrow"><i class="dot" aria-hidden="true"></i>无需安装 · 浏览器打开就能用</span>
+      <h1>打开浏览器，<br /><span class="grad">随时开会</span></h1>
+      <p class="lead">输入房间号就能加入，和同伴高清视频通话。网络不好也能稳住，不掉线、不卡顿。</p>
 
-      <form id="quickJoin" class="quick-join">
-        <h3>快速加入</h3>
-        <p class="hint">同一房间的人会自动互相发现并订阅。</p>
-        <div class="quick-row">
-          <label>名字
-            <input id="qName" maxlength="20" placeholder="alice" value="alice" />
-          </label>
-          <label>房间
-            <input id="qRoom" maxlength="32" placeholder="demo" value="demo" />
-          </label>
+      <form id="quickJoin" class="joinbar" autocomplete="off">
+        <div class="jb-head">
+          <h3>加入会议</h3>
+          <span class="hint">输入同一个房间号，大家就会进入同一场会议</span>
         </div>
-        <label class="check">
-          <input type="checkbox" id="qNetem" />
-          <span>经过弱网网关（会中可切换丢包 / 延迟 / 限速）</span>
-        </label>
-        <div class="actions">
-          <button class="primary" type="submit">进入会议</button>
+        <div class="jb-row">
+          <div class="jb-field">
+            <div class="jb-label">
+              <label for="qRoom">房间号</label>
+              <button type="button" class="linkbtn" id="btnRandom">随机生成</button>
+            </div>
+            <input id="qRoom" type="text" maxlength="32" placeholder="例如 demo" value="demo" />
+          </div>
+          <div class="jb-field">
+            <div class="jb-label"><label for="qName">你的名字</label></div>
+            <input id="qName" type="text" maxlength="20" placeholder="输入昵称（可不填）" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-lg">加入会议 <span class="arr" aria-hidden="true">→</span></button>
         </div>
+        <p class="jb-tip">没有房间号？点「随机生成」新建一个，把房间号告诉同伴即可。</p>
       </form>
+
+      <div class="status-pill" id="statusPill" role="status" aria-live="polite">
+        <i class="led" aria-hidden="true"></i><span id="statusText">正在连接服务…</span>
+      </div>
     </section>
 
-    <div id="statusStrip" class="status-strip">
-      <span class="status-pill" id="sSrs"><i></i> SRS 检测中…</span>
-      <span class="status-pill" id="sStreams"><i></i> 在线流 --</span>
-      <span class="status-pill" id="sNetem"><i></i> 弱网网关检测中…</span>
-      <span class="status-pill" id="sRooms"><i></i> 活跃房间 --</span>
-    </div>
-
-    <section class="entry-grid">
-      <a class="entry" href="room.html?room=demo&name=alice">
-        <span class="arrow">→</span>
-        <span class="ico mono">RTC</span>
-        <b>会议室</b>
-        <small>摄像头 / 麦克风采集，WHIP 推流，WHEP 订阅其他成员，实时质量面板与 ABR 治理。</small>
-      </a>
-      <a class="entry" href="monitor.html">
-        <span class="arrow">→</span>
-        <span class="ico mono">API</span>
-        <b>监控面板</b>
-        <small>SRS 服务端视角：流、客户端、收发码率、系统负载，弱网网关流量与 DVR / VOD 产物。</small>
-      </a>
-      <a class="entry" href="play.html">
-        <span class="arrow">→</span>
-        <span class="ico mono">HLS</span>
-        <b>直播与回放</b>
-        <small>原画 / 转码 _sd / _ld 多码率切换，DVR 录制列表，FFmpeg 生成的多码率 VOD。</small>
-      </a>
-      <a class="entry" href="test.html">
-        <span class="arrow">→</span>
-        <span class="ico mono">NET</span>
-        <b>弱网测试台</b>
-        <small>固定码率与 ABR 在 5% / 15% 丢包与限速下对比，自动生成 JSON 报告落到 tests/results。</small>
-      </a>
+    <!-- ===== 正在进行的会议 ===== -->
+    <section class="section" id="rooms">
+      <div class="section-head">
+        <div>
+          <h2>正在进行的会议</h2>
+          <p class="section-sub">点击「进入」即可加入</p>
+        </div>
+        <button id="btnRefresh" class="btn btn-ghost btn-sm" type="button">刷新</button>
+      </div>
+      <div class="rooms-card">
+        <ul id="roomList" class="room-list">
+          <li class="empty">正在获取会议列表…</li>
+        </ul>
+      </div>
     </section>
 
-    <details class="panel fold-panel">
-      <summary class="panel-head"><span>实现思路</span><b>链路 / 媒体 / 治理 · 点击展开</b></summary>
-      <div class="steps">
-        <div class="step">
-          <div class="step-head"><span class="step-num">1</span><b>打通通话链路</b></div>
-          <p>浏览器采集音视频，通过 SRS 原生 WHIP / WHEP 完成非 trickle 信令，SFU 转发多人房间。</p>
-          <ul>
-            <li>getUserMedia 采集与设备开关</li>
-            <li>WHIP 推流 / WHEP 拉流</li>
-            <li>成员发现与多路订阅</li>
-          </ul>
-        </div>
-        <div class="step">
-          <div class="step-head"><span class="step-num">2</span><b>加入媒体处理</b></div>
-          <p>RTC 流复制为 RTMP 后触发 DVR 会话录制、HLS 切片与外部 FFmpeg 实时转码。</p>
-          <ul>
-            <li>session 级 MP4 录制</li>
-            <li>HLS 2s 切片 + 多码率</li>
-            <li>FFmpeg 生成 VOD 回放</li>
-          </ul>
-        </div>
-        <div class="step">
-          <div class="step-head"><span class="step-num">3</span><b>做出工程亮点</b></div>
-          <p>用 getStats 还原 RTT / 丢包 / 抖动 / 码率，ABR 阶梯与分辨率降级对抗弱网，断线自动重连。</p>
-          <ul>
-            <li>用户态弱网网关（无需 root）</li>
-            <li>固定码率 vs ABR 对照实验</li>
-            <li>测试报告落盘可复盘</li>
-          </ul>
+    <!-- ===== 更多功能 ===== -->
+    <section class="section" id="more">
+      <div class="section-head">
+        <div>
+          <h2>更多功能</h2>
         </div>
       </div>
-
-      <h4 class="fold-sub">一条 WebRTC 流的去向</h4>
-      <div class="arch">
-        <div class="arch-node"><b>浏览器采集</b><small>H.264 / Opus<br />getUserMedia</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node accent"><b>弱网网关</b><small>delay / jitter<br />loss / bandwidth</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node"><b>SRS SFU</b><small>WHIP 收流<br />WHEP 分发</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node"><b>RTC → RTMP</b><small>rtc_to_rtmp<br />AAC 转码</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node"><b>媒体处理</b><small>DVR MP4<br />HLS / FFmpeg</small></div>
-        <div class="arch-arrow">→</div>
-        <div class="arch-node"><b>回放与观测</b><small>HLS 多码率<br />监控 / 报告</small></div>
+      <div class="entries">
+        <a class="entry" href="play.html">
+          <div class="entry-top">
+            <span class="entry-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.6l5.2 3.4-5.2 3.4z" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <span class="entry-arrow" aria-hidden="true">→</span>
+          </div>
+          <h3>直播与回放</h3>
+          <p>查看正在直播的会议，或回放已经结束的会议录像。</p>
+        </a>
+        <a class="entry" href="test.html">
+          <div class="entry-top">
+            <span class="entry-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 0 1 16 0"/><path d="M7.6 14a4.4 4.4 0 0 1 8.8 0"/><circle cx="12" cy="17.6" r="1.4" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <span class="entry-arrow" aria-hidden="true">→</span>
+          </div>
+          <h3>弱网体验</h3>
+          <p>模拟信号不好、网络卡顿，看看画面是否依然流畅。</p>
+        </a>
+        <a class="entry" href="monitor.html">
+          <div class="entry-top">
+            <span class="entry-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+            </span>
+            <span class="entry-arrow" aria-hidden="true">→</span>
+          </div>
+          <h3>运行监控</h3>
+          <p>查看服务器运行状态、在线人数和录制文件。</p>
+        </a>
       </div>
-    </details>
-
-    <section class="panel">
-      <header class="panel-head"><span>正在进行的房间</span><button id="btnRefresh" class="ghost tiny">刷新</button></header>
-      <ul id="roomList" class="mini-list">
-        <li class="empty">暂无活跃房间，先进入会议室开始推流</li>
-      </ul>
     </section>
 
-    <p class="landing-foot">
-      本机端口：HTTP 18080 · API 11985 · RTMP 11935 · RTC UDP 18000 · 弱网 19000/19900 · Exporter 19972<br />
-      启动：<span class="mono">cd meet && scripts/start.sh</span> · 停止：<span class="mono">scripts/stop.sh</span>
-    </p>
-  </main>
+  </div>
+</main>
 
-  <script src="js/util.js"></script>
-  <script src="js/config.js"></script>
-  <script>
-    (function () {
-      const q = new URLSearchParams(location.search);
-      const $ = MU.$;
-
-      $('#qName').value = q.get('name') || 'alice';
-      $('#qRoom').value = q.get('room') || MEET.defaultRoom;
-      $('#qNetem').checked = q.get('netem') === '1';
-
-      $('#quickJoin').addEventListener('submit', function (e) {
-        e.preventDefault();
-        const name = $('#qName').value.trim() || 'guest';
-        const room = ($('#qRoom').value.trim() || 'demo').replace(/[^\w-]/g, '').slice(0, 24) || 'demo';
-        const u = new URL('room.html', location.href);
-        u.searchParams.set('room', room);
-        u.searchParams.set('name', name);
-        if ($('#qNetem').checked) u.searchParams.set('netem', '1');
-        location.href = u.toString();
-      });
-
-      function pill(el, on, text) {
-        el.className = 'status-pill ' + (on === null ? '' : on ? 'on' : 'off');
-        el.innerHTML = '<i></i> ' + MU.escapeHtml(text);
-      }
-
-      async function loadStatus() {
-        let streams = [];
-        try {
-          const sum = await MU.fetchJson(MEET.apiBase + '/api/v1/summaries', { timeout: 3000 });
-          const self = (sum.data && sum.data.self) || {};
-          pill($('#sSrs'), true, 'SRS ' + (self.version || '?') + ' · ' + MU.fmtDuration(self.srs_uptime || 0));
-        } catch (e) {
-          pill($('#sSrs'), false, 'SRS 未连接');
-        }
-        try {
-          const data = await MU.fetchJson(MEET.apiBase + '/api/v1/streams/?count=100', { timeout: 3000 });
-          streams = (data.streams || []).filter(function (s) { return s.publish && s.publish.active; });
-          pill($('#sStreams'), true, '在线流 ' + streams.length);
-        } catch (e) {
-          pill($('#sStreams'), false, '流接口不可用');
-        }
-        try {
-          const n = await MU.fetchJson(MEET.netemUrl('/state'), { timeout: 2500 });
-          const p = n.profile || {};
-          const flows = (n.totals && n.totals.flows) || 0;
-          pill($('#sNetem'), true, '弱网 ' + (p.name || 'baseline') + ' · ' + flows + ' 流');
-        } catch (e) {
-          pill($('#sNetem'), false, '弱网网关未启动');
-        }
-
-        const rooms = new Map();
-        streams.forEach(function (s) {
-          if (!s.app || s.app.indexOf('rtc-') !== 0) return;
-          const room = s.app.slice(4) || 'demo';
-          const rec = rooms.get(room) || { room: room, members: 0, kbps: 0 };
-          rec.members++;
-          rec.kbps += (s.kbps && s.kbps.recv_30s) || 0;
-          rooms.set(room, rec);
-        });
-        pill($('#sRooms'), true, '活跃房间 ' + rooms.size);
-
-        const ul = $('#roomList');
-        ul.innerHTML = '';
-        if (!rooms.size) {
-          const li = MU.el('li', 'empty', '暂无活跃房间，先进入会议室开始推流');
-          ul.appendChild(li);
-          return;
-        }
-        rooms.forEach(function (r) {
-          const li = MU.el('li');
-          li.innerHTML =
-            '<span class="name">' + MU.escapeHtml(r.room) + '</span>' +
-            '<small>' + r.members + ' 人 · ' + MU.fmtKbps(r.kbps) + '</small>' +
-            '<a href="room.html?room=' + encodeURIComponent(r.room) + '&name=guest">进入 →</a>';
-          ul.appendChild(li);
-        });
-      }
-
-      $('#btnRefresh').addEventListener('click', loadStatus);
-      loadStatus();
-      setInterval(loadStatus, 4000);
-    })();
-  </script>
+<footer class="site-foot">
+  <div class="container foot-inner">
+    <span>SRS Meet · 打开浏览器，随时开会</span>
+    <span>© 2026 SRS Meet</span>
+  </div>
+</footer>
+<script src="js/config.js"></script>
+<script src="js/landing.js"></script>
 </body>
 </html>

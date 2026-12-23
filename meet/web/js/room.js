@@ -1,13 +1,15 @@
-/* 会议房间：WHIP 推流 + WHEP 拉流 + 成员发现 + 质量面板 + ABR + 断线重连 + 弱网演练 */
 (function () {
+  'use strict';
   const q = new URLSearchParams(location.search);
   const $ = MU.$;
+  const $$ = MU.$$;
+
 
   const NETEM_PROFILES = [
     { name: 'baseline', label: '正常', desc: '0ms / 0% / 不限速', delay_ms: 0, jitter_ms: 0, loss_pct: 0, bandwidth_kbps: 0 },
-    { name: 'mild', label: '轻微', desc: '40ms / 1% / 不限速', delay_ms: 40, jitter_ms: 10, loss_pct: 1, bandwidth_kbps: 0 },
+    { name: 'mild', label: '轻度', desc: '40ms / 1% / 不限速', delay_ms: 40, jitter_ms: 10, loss_pct: 1, bandwidth_kbps: 0 },
     { name: 'moderate', label: '中度', desc: '100ms / 5% / 1.2Mbps', delay_ms: 100, jitter_ms: 30, loss_pct: 5, bandwidth_kbps: 1200 },
-    { name: 'severe', label: '严重', desc: '200ms / 15% / 500kbps', delay_ms: 200, jitter_ms: 60, loss_pct: 15, bandwidth_kbps: 500 },
+    { name: 'severe', label: '重度', desc: '200ms / 15% / 500kbps', delay_ms: 200, jitter_ms: 60, loss_pct: 15, bandwidth_kbps: 500 },
     { name: 'extreme', label: '极端', desc: '400ms / 30% / 250kbps', delay_ms: 400, jitter_ms: 120, loss_pct: 30, bandwidth_kbps: 250 },
   ];
 
@@ -15,13 +17,11 @@
     room: 'demo',
     name: '',
     uid: '',
-    // 稳定的成员标识：同一个名字推流和拉流都用它，踢人时按它拉黑，重进也拦得住。
     memberName: '',
     eip: '',
     joined: false,
     leaving: false,
     kicked: false,
-    // 本机没有可用摄像头/麦克风时降级为仅观看（仍然订阅其他人的画面）
     watchOnly: false,
     localStream: null,
     publishSession: null,
@@ -42,90 +42,174 @@
     kickedUids: new Set(),
     serverStreams: [],
     selected: 'self',
+    tab: 'network',
+    abrSnap: null,
     statsTimer: null,
     memberTimer: null,
     netemTimer: null,
     charts: {},
     lastMembersJson: '',
+    // —— 新增（仅界面状态） ——
+    joinAt: 0,
+    durTimer: null,
+    speakerTimer: null,
+    activeSpeaker: null,
+    mainUid: null,
+    toastTimer: null,
+    lastSelfGrade: '',
+    shareStream: null,
   };
 
   const CHART_DEFS = {
-    bitrate: { color: '#22d3ee', min: 0 },
-    loss: { color: '#fb7185', min: 0 },
-    rtt: { color: '#fbbf24', min: 0 },
-    fps: { color: '#34d399', min: 0 },
+    bitrate: { color: '#2B5CFF', min: 0 },
+    loss: { color: '#E5484D', min: 0 },
   };
 
-  // ---------- 基础 UI ----------
-  function log(msg, type) {
+  const CONN_LABEL = {
+    idle: '未加入', connecting: '连接中', connected: '已连接', reconnecting: '重连中',
+    disconnected: '已断开', watch: '仅观看', kicked: '已被移出',
+  };
+
+  /* 说话人检测（Web Audio 能量） */
+  const audio = { ctx: null, nodes: new Map(), silent: 0 };
+
+
+  function ago(ms) { return MU.timeText(new Date(Date.now() - ms)); }
+
+  /* ================= 基础 UI ================= */
+  function log(msg, type, cat, timeStr) {
     const ul = $('#eventLog');
-    const li = MU.el('li', 'event ' + (type || 'info'));
-    li.innerHTML = '<time>' + MU.timeText() + '</time><span>' + MU.escapeHtml(msg) + '</span>';
+    if (!ul) return;
+    const c = String(cat || 'SYS').toLowerCase();
+    const li = MU.el('li', 'ev ev-' + c + ' ' + (type || 'info'));
+    li.innerHTML = '<span class="ev-tag">' + MU.escapeHtml(String(cat || 'SYS')) + '</span>' +
+      '<span class="ev-body">' + MU.escapeHtml(msg) + '</span>' +
+      '<time>' + MU.escapeHtml(timeStr || MU.timeText()) + '</time>';
     ul.appendChild(li);
-    while (ul.children.length > 40) ul.removeChild(ul.firstChild);
+    while (ul.children.length > 60) ul.removeChild(ul.firstChild);
     ul.scrollTop = ul.scrollHeight;
   }
 
   function showBanner(msg, type) {
     const b = $('#banner');
+    if (!b) return;
     b.textContent = msg;
-    b.className = 'banner ' + (type || 'warn');
+    b.className = 'toast ' + (type || 'info');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(hideBanner, 4200);
   }
 
   function hideBanner() {
-    $('#banner').className = 'banner hidden';
+    const b = $('#banner');
+    if (b) b.className = 'toast hidden';
   }
 
-  // ---------- 右侧抽屉：成员 / 质量 ----------
-  function setSideTab(tab) {
-    const stats = tab === 'stats';
-    $('#tabMembers').classList.toggle('active', !stats);
-    $('#tabStats').classList.toggle('active', stats);
-    $('#paneMembers').classList.toggle('hidden', stats);
-    $('#paneStats').classList.toggle('hidden', !stats);
-    // 曲线在隐藏状态拿不到画布宽度，展开后补一次重绘。
-    requestAnimationFrame(() => Object.values(state.charts).forEach((c) => c.draw()));
+  function setConn(kind, text) {
+    const el = $('#connStatus');
+    if (!el) return;
+    el.dataset.state = kind;
+    $('#connText').textContent = text || CONN_LABEL[kind] || kind;
   }
 
-  function openSide(tab) {
-    $('#sidePanel').classList.remove('closed');
-    setSideTab(tab);
+  function showStageState(kind, title, desc) {
+    const el = $('#stageState');
+    if (!el) return;
+    el.hidden = false;
+    el.dataset.kind = kind;
+    $('#stateTitle').textContent = title;
+    $('#stateDesc').textContent = desc || '';
   }
 
-  function closeSide() {
-    $('#sidePanel').classList.add('closed');
-  }
-
-  function setPubBadge(text, cls) {
-    const el = $('#pubState');
-    el.textContent = text;
-    el.className = 'badge ' + (cls || 'muted');
-  }
-
-  function qClass(grade) {
-    return 'qbadge ' + (grade ? grade.cls : 'muted');
+  function hideStageState() {
+    const el = $('#stageState');
+    if (el) { el.hidden = true; el.dataset.kind = ''; }
   }
 
   function displayName(uid) {
-    // stream 名格式：<ascii-name>-<4位随机>，去掉随机后缀作为显示名
     const m = /^(.*)-[a-z0-9]{4}$/.exec(uid || '');
     return m && m[1] ? m[1] : uid || '成员';
   }
 
-  function sanitizeRoom(s) {
-    return (s || '').replace(/[^\w-]/g, '').slice(0, 24) || 'demo';
-  }
-
+  function sanitizeRoom(s) { return (s || '').replace(/[^\w-]/g, '').slice(0, 24) || 'demo'; }
   function asciiName(s) {
     const v = (s || '').replace(/[^\w-]/g, '').slice(0, 16);
     return v || 'guest';
   }
 
-  // ---------- 弱网档位 ----------
+  /* 房间时长 */
+  function fmtClock(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    const mm = (m < 10 ? '0' : '') + m;
+    const ss = (s < 10 ? '0' : '') + s;
+    return h ? h + ':' + mm + ':' + ss : mm + ':' + ss;
+  }
+  function startDuration(from) {
+    state.joinAt = from || Date.now();
+    clearInterval(state.durTimer);
+    const tick = () => {
+      const el = $('#roomDuration');
+      if (el) el.textContent = fmtClock(Date.now() - state.joinAt);
+    };
+    tick();
+    state.durTimer = setInterval(tick, 1000);
+  }
+  function stopDuration(reset) {
+    clearInterval(state.durTimer);
+    state.durTimer = null;
+    if (reset) { const el = $('#roomDuration'); if (el) el.textContent = '00:00'; }
+  }
+
+  /* ================= 确认框（原 window.confirm 的界面化） ================= */
+  let confirmResolve = null;
+  function askConfirm(title, text, okText) {
+    return new Promise((resolve) => {
+      confirmResolve = resolve;
+      $('#confirmTitle').textContent = title;
+      $('#confirmText').textContent = text;
+      $('#confirmOk').textContent = okText || '确认';
+      $('#confirmDialog').classList.remove('hidden');
+      $('#confirmCancel').focus();
+    });
+  }
+  function closeConfirm(val) {
+    const dlg = $('#confirmDialog');
+    if (!dlg || dlg.classList.contains('hidden')) return;
+    dlg.classList.add('hidden');
+    if (confirmResolve) { const r = confirmResolve; confirmResolve = null; r(val); }
+  }
+
+  /* ================= 弱网档位 ================= */
+  function syncNetemUI(name) {
+    $$('#netemProfiles .profile-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.name === name);
+    });
+    $$('#netemSeg button').forEach((b) => {
+      const on = b.dataset.name === name;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
   function initNetemProfiles() {
     const wrap = $('#netemProfiles');
+    const seg = $('#netemSeg');
+    if (seg) {
+      NETEM_PROFILES.forEach((p) => {
+        const btn = MU.el('button', null, p.label);
+        btn.type = 'button';
+        btn.dataset.name = p.name;
+        btn.title = p.desc;
+        btn.addEventListener('click', () => applyProfile(p));
+        seg.appendChild(btn);
+      });
+    }
+    if (!wrap) return;
     NETEM_PROFILES.forEach((p) => {
       const btn = MU.el('button', 'profile-btn');
+      btn.type = 'button';
       btn.dataset.name = p.name;
       btn.innerHTML = '<b>' + p.label + '</b><small>' + p.desc + '</small>';
       btn.addEventListener('click', () => applyProfile(p));
@@ -133,9 +217,11 @@
     });
   }
 
+
   async function applyProfile(p) {
     if (!state.eip) {
-      log('当前是直连模式，先“以弱网模式重新加入”才能让档位生效', 'warn');
+      log('当前是直连模式，先“以弱网模式重新加入”才能让档位生效', 'warn', 'NET');
+      showBanner('当前是直连模式，先“以弱网模式重新加入”才能让档位生效', 'warn');
       return;
     }
     try {
@@ -144,11 +230,20 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(p),
       });
-      log('弱网档位切换为：' + p.label + '（' + p.desc + '）', 'warn');
+      log('弱网档位切换为：' + p.label + '（' + p.desc + '）', 'warn', 'NET');
       loadNetemState();
     } catch (e) {
-      log('弱网网关不可用：' + e.message, 'error');
+      log('弱网网关不可用：' + e.message, 'error', 'NET');
     }
+  }
+
+  function updateNetBadge(text) {
+    const el = $('#netBadge');
+    if (!el) return;
+    const on = !!state.eip;
+    el.textContent = on ? '弱网网关' : '直连';
+    el.className = 'net-chip' + (on ? ' warn' : '');
+    el.dataset.on = on ? '1' : '0';
   }
 
   async function loadNetemState() {
@@ -162,10 +257,8 @@
       $('#nDrops').textContent = ((t.in_drops || 0) + (t.out_drops || 0)) + ' 包';
       $('#nPackets').textContent = (t.in_packets || 0) + ' / ' + (t.out_packets || 0);
       $('#nUptime').textContent = MU.fmtDuration(s.uptime_s);
-      MU.$$('#netemProfiles .profile-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.name === (s.profile && s.profile.name));
-        b.classList.toggle('disabled', !state.eip);
-      });
+      syncNetemUI((s.profile && s.profile.name) || 'baseline');
+      $$('#netemProfiles .profile-btn').forEach((b) => b.classList.toggle('disabled', !state.eip));
     } catch (e) {
       $('#nState').textContent = '未启动';
       $('#nState').className = 'bad-text';
@@ -178,18 +271,98 @@
     loadNetemState();
   }
 
-  // ---------- 视频格子 ----------
+  /* ================= 说话人检测 ================= */
+  function ensureAudio() {
+    if (audio.ctx) return audio.ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audio.ctx = new AC(); } catch (e) { audio.ctx = null; }
+    return audio.ctx;
+  }
+
+  function analyserAttach(uid, stream) {
+    if (!uid || !stream || audio.nodes.has(uid)) return;
+    let audioTracks = [];
+    try { audioTracks = stream.getAudioTracks ? stream.getAudioTracks() : []; } catch (e) {}
+    if (!audioTracks.length) return;
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      const src = ctx.createMediaStreamSource(stream);
+      const an = ctx.createAnalyser();
+      an.fftSize = 512;
+      an.smoothingTimeConstant = 0.4;
+      src.connect(an);
+      audio.nodes.set(uid, { src: src, an: an, buf: new Uint8Array(an.fftSize), rms: 0 });
+    } catch (e) {}
+  }
+
+  function analyserDetach(uid) {
+    const n = audio.nodes.get(uid);
+    if (!n) return;
+    try { n.src.disconnect(); n.an.disconnect(); } catch (e) {}
+    audio.nodes.delete(uid);
+  }
+
+  function setActiveSpeaker(uid) {
+    state.activeSpeaker = uid;
+    $$('#videoGrid .tile').forEach((t) => t.classList.toggle('speaking', !!uid && t.dataset.uid === uid));
+    if (uid) {
+      state.mainUid = uid;
+      updateStageLayout();
+    }
+  }
+
+  function speakerTick() {
+    const ctx = audio.ctx;
+    if (!ctx || ctx.state !== 'running' || audio.nodes.size === 0) return;
+    let best = null;
+    let bestV = 0;
+    audio.nodes.forEach((n, uid) => {
+      if (uid === state.uid) {
+        const a = state.localStream && state.localStream.getAudioTracks()[0];
+        if (!a || !a.enabled) { n.rms = 0; return; }
+      }
+      try { n.an.getByteTimeDomainData(n.buf); } catch (e) { return; }
+      let sum = 0;
+      for (let i = 0; i < n.buf.length; i++) { const v = (n.buf[i] - 128) / 128; sum += v * v; }
+      n.rms = Math.sqrt(sum / n.buf.length);
+      if (n.rms > bestV) { bestV = n.rms; best = uid; }
+    });
+    if (bestV > 0.028 && best) {
+      audio.silent = 0;
+      if (state.activeSpeaker !== best) setActiveSpeaker(best);
+    } else {
+      audio.silent++;
+      if (state.activeSpeaker && audio.silent >= 6) {
+        audio.silent = 0;
+        setActiveSpeaker(null);
+      }
+    }
+  }
+
+  /* ================= 视频格子 & 舞台布局 ================= */
   function makeTile(uid, isSelf) {
     const grid = $('#videoGrid');
     const tile = MU.el('div', 'tile' + (isSelf ? ' self' : ''));
     tile.dataset.uid = uid;
+    const shown = displayName(uid);
+    const initial = (shown || '?').trim().charAt(0).toUpperCase() || '?';
     tile.innerHTML =
       '<video autoplay playsinline' + (isSelf ? ' muted' : '') + '></video>' +
-      '<div class="tile-top"><span class="tile-name"></span><span class="tile-q qbadge muted">--</span></div>' +
+      '<div class="tile-placeholder"><span class="ph-avatar" aria-hidden="true">' + MU.escapeHtml(initial) + '</span>' +
+        '<span class="ph-text"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3"/><line x1="4.5" y1="4.5" x2="19.5" y2="19.5"/></svg>摄像头已关闭</span></div>' +
+      '<div class="tile-top"><span class="tile-right">' +
+        '<span class="tile-host">房主</span>' +
+        '<span class="tile-cam" title="摄像头已关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3"/><line x1="4.5" y1="4.5" x2="19.5" y2="19.5"/></svg></span>' +
+        '<span class="tile-q qbadge muted">--</span></span></div>' +
+      '<div class="tile-namebar">' +
+        '<svg class="mi mi-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/></svg>' +
+        '<svg class="mi mi-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/><line x1="4.5" y1="4.5" x2="19.5" y2="19.5"/></svg>' +
+        '<span class="tile-name"></span></div>' +
       '<div class="tile-bottom"><span class="tile-bps">--</span><span class="tile-res">--</span></div>' +
-      '<div class="tile-placeholder">摄像头关闭</div>' +
       '<div class="tile-click">点击播放</div>';
-    tile.querySelector('.tile-name').textContent = isSelf ? '我（' + displayName(uid) + '）' : displayName(uid);
+    tile.querySelector('.tile-name').textContent = isSelf ? shown + '（我）' : shown;
     tile.addEventListener('click', () => {
       const v = tile.querySelector('video');
       if (tile.classList.contains('needs-click')) {
@@ -197,27 +370,62 @@
         tile.classList.remove('needs-click');
       }
       selectTarget(uid);
+      if (state.joined) {
+        state.mainUid = uid;
+        updateStageLayout();
+      }
     });
     grid.appendChild(tile);
-    updateGridMode();
+    updateStageLayout();
     return tile;
   }
 
-  // 只有一个人时把格子限制在合适宽度并居中，避免整块屏幕被一张大脸铺满。
-  function updateGridMode() {
-    const grid = $('#videoGrid');
-    grid.classList.toggle('solo', grid.children.length === 1);
+  // 响应式舞台：1 人居中 / 2 人两列 / 3–4 人 2×2 / 5 人以上主讲 + 缩略图
+  function updateStageLayout() {
+    const stage = $('#videoGrid');
+    if (!stage) return;
+    const tiles = $$('#videoGrid .tile');
+    const n = tiles.length;
+    stage.dataset.n = n === 0 ? '0' : n === 1 ? '1' : n === 2 ? '2' : n === 3 ? '3' : n === 4 ? '4' : 'many';
+    const rail = stage.querySelector(':scope > .rail');
+    if (n >= 5) {
+      const r = rail || MU.el('div', 'rail');
+      if (!r.parentNode) stage.appendChild(r);
+      let main = tiles.find((t) => t.dataset.uid === state.mainUid);
+      if (!main) main = tiles.find((t) => t.dataset.uid === state.activeSpeaker);
+      if (!main) main = tiles.find((t) => t.dataset.uid === state.selected);
+      if (!main) main = tiles.find((t) => t.dataset.uid === state.uid);
+      if (!main) main = tiles[0];
+      state.mainUid = main.dataset.uid;
+      tiles.forEach((t) => {
+        const isMain = t === main;
+        t.classList.toggle('is-main', isMain);
+        if (isMain) {
+          if (t.parentNode !== stage || t.nextElementSibling !== r) stage.insertBefore(t, r);
+        } else if (t.parentNode !== r) {
+          r.appendChild(t);
+        }
+      });
+    } else {
+      if (rail) rail.remove();
+      tiles.forEach((t) => {
+        t.classList.remove('is-main');
+        if (t.parentNode !== stage) stage.appendChild(t);
+      });
+    }
   }
 
   function tileOf(uid) {
-    return MU.$$('#videoGrid .tile').find((t) => t.dataset.uid === uid) || null;
+    return $$('#videoGrid .tile').find((t) => t.dataset.uid === uid) || null;
   }
 
   function setTileQuality(tile, grade, bps, res) {
     if (!tile) return;
     const qb = tile.querySelector('.tile-q');
-    qb.className = 'tile-q ' + qClass(grade);
-    qb.textContent = grade ? grade.text : '--';
+    if (qb) {
+      qb.className = 'tile-q ' + qClass(grade);
+      qb.textContent = grade ? grade.text : '--';
+    }
     tile.querySelector('.tile-bps').textContent = bps ? MU.fmtKbps(bps) : '--';
     tile.querySelector('.tile-res').textContent = res || '--';
   }
@@ -226,6 +434,7 @@
     const v = tile.querySelector('video');
     if (v.srcObject !== stream) v.srcObject = stream;
     v.play().catch(() => tile.classList.add('needs-click'));
+    analyserAttach(tile.dataset.uid, stream);
   }
 
   function updateLocalPreview() {
@@ -236,13 +445,16 @@
     tile.classList.toggle('no-video', !hasVideo);
   }
 
-  // ---------- 成员发现 ----------
+  function qClass(grade) {
+    return 'qbadge ' + (grade ? grade.cls : 'muted');
+  }
+
+  /* ================= 成员发现 ================= */
   async function fetchStreams() {
     const data = await MU.fetchJson(MEET.apiBase + '/api/v1/streams/?count=100', { timeout: 3500 });
     return (data.streams || []).filter((s) => s && s.app === MEET.app + '-' + state.room);
   }
 
-  // 只观看的成员没有推流，streams API 看不到；由 SRS 的 members API 按会话统计。
   async function fetchRtcMembers() {
     const data = await MU.fetchJson(
       MEET.apiBase + '/api/v1/rtc/members/?app=' + encodeURIComponent(MEET.app + '-' + state.room),
@@ -256,25 +468,18 @@
     let streams = [];
     let clients = [];
     try {
-      const r = await Promise.all([
-        fetchStreams(),
-        fetchRtcMembers().catch(() => []),
-      ]);
+      const r = await Promise.all([fetchStreams(), fetchRtcMembers().catch(() => [])]);
       streams = r[0];
       clients = r[1];
     } catch (e) {
-      log('SRS API 拉取成员失败：' + e.message, 'warn');
+      log('SRS API 拉取成员失败：' + e.message, 'warn', 'SYS');
       return;
     }
     state.serverStreams = streams;
     const active = new Map();
-    streams.forEach((s) => {
-      if (s.publish && s.publish.active) active.set(s.name, s);
-    });
+    streams.forEach((s) => { if (s.publish && s.publish.active) active.set(s.name, s); });
     state.members = active;
 
-    // 名册 = 发布者 + 只观看的成员。发布者以 streams 为准，键是 stream；RTC 会话按成员名
-    // 聚合，成员名是去掉随机后缀的稳定名，踢人时用它才能在对方重进时拦住。
     const roster = new Map();
     active.forEach((v, streamName) => {
       if (streamName === state.uid) return;
@@ -282,11 +487,8 @@
     });
     clients.forEach((m) => {
       if (!m || !m.name || m.name === state.memberName) return;
-      // 已推流的成员已经按 stream 列过，避免同名重复。
       let listed = false;
-      roster.forEach((row) => {
-        if (row.member === m.name) listed = true;
-      });
+      roster.forEach((row) => { if (row.member === m.name) listed = true; });
       if (listed) return;
       roster.set(m.name, { publishing: !!m.publishing, member: m.name });
     });
@@ -300,17 +502,14 @@
     }
     $('#serverLink').href = 'monitor.html?room=' + encodeURIComponent(state.room);
 
-    // 新成员 -> 订阅；离开 -> 关闭
     for (const uid of active.keys()) {
       if (uid === state.uid || state.kickedUids.has(displayName(uid))) continue;
-      if (!state.subs.has(uid)) {
-        createSubscription(uid);
-      }
+      if (!state.subs.has(uid)) createSubscription(uid);
     }
     for (const uid of Array.from(state.subs.keys())) {
       if (!active.has(uid)) {
         removeSubscription(uid);
-        log('成员离开：' + displayName(uid), 'info');
+        log('成员离开：' + displayName(uid), 'info', 'OUT');
       }
     }
     renderMembers();
@@ -318,6 +517,7 @@
 
   function renderMembers() {
     const ul = $('#memberList');
+    if (!ul) return;
     ul.innerHTML = '';
     const rows = [{ uid: state.uid, member: state.memberName, self: true }].concat(
       Array.from(state.roster.entries())
@@ -327,31 +527,35 @@
     rows.forEach((r) => {
       const sampler = r.self ? state.pubSampler : state.subs.get(r.uid) && state.subs.get(r.uid).sampler;
       const last = sampler && sampler.last;
+      const shown = displayName(r.member);
+      const initial = (shown || '?').trim().charAt(0).toUpperCase() || '?';
       const li = MU.el('li', 'member' + (state.selected === r.uid ? ' active' : '') + (r.viewer ? ' viewer' : ''));
       li.dataset.uid = r.uid;
       li.innerHTML =
-        '<span class="member-dot ' + (r.self ? 'self' : '') + '"></span>' +
-        '<span class="member-name">' +
-        MU.escapeHtml(r.self ? displayName(r.member) + '（我）' : displayName(r.member)) +
-        (r.viewer ? '<em>观众</em>' : '') +
+        '<span class="member-avatar" aria-hidden="true">' + MU.escapeHtml(initial) + '</span>' +
+        '<span class="member-main">' +
+          '<span class="member-name">' + MU.escapeHtml(r.self ? shown + '（我）' : shown) + (r.viewer ? '<em>观众</em>' : '') + '</span>' +
+          '<span class="member-sub">' + (r.viewer ? '仅观看 · 未推流' : last ? MU.fmtKbps(last.bitrate) + (last.role === 'pub' ? ' · 上行' : ' · 下行') : '采样中…') + '</span>' +
         '</span>' +
-        '<span class="member-bps">' + (r.viewer ? '--' : last ? MU.fmtKbps(last.bitrate) : '--') + '</span>' +
-        '<span class="qbadge ' + (r.viewer ? 'muted' : last ? last.grade.cls : 'muted') + '">' +
-        (r.viewer ? '观看' : last ? last.grade.text : '--') +
-        '</span>' +
-        (r.self ? '' : '<button class="member-kick" title="移出房间" data-kick="' + MU.escapeHtml(r.member) + '">移出</button>');
+        '<span class="qbadge ' + (r.viewer ? 'muted' : last ? last.grade.cls : 'muted') + '">' + (r.viewer ? '观看' : last ? last.grade.text : '--') + '</span>' +
+        (r.self ? '' : '<button class="member-kick" type="button" title="移出房间" data-kick="' + MU.escapeHtml(r.member) + '">移出</button>');
       ul.appendChild(li);
     });
     $('#memberCount').textContent = String(rows.length);
+    const oc = $('#onlineCount');
+    if (oc) oc.textContent = rows.length ? String(rows.length) : '0';
   }
 
-  // ---------- 移出成员（房主操作） ----------
+  /* ================= 移出成员（房主操作） ================= */
   async function kickMember(member) {
     if (!member || member === state.memberName || state.kicked) return;
     const label = displayName(member);
-    if (!window.confirm('把「' + label + '」移出房间？\n\n服务端会立即断开对方的推流与观看连接，并在 120 秒内拒绝该成员重新加入。')) {
-      return;
-    }
+    const ok = await askConfirm(
+      '移出成员',
+      '把「' + label + '」移出房间？对方会立即断开推流与观看连接，并在 120 秒内无法重新加入。',
+      '确认移出'
+    );
+    if (!ok) return;
 
     const app = MEET.app + '-' + state.room;
     try {
@@ -363,7 +567,6 @@
       if (!r || r.code !== 0) throw new Error((r && r.desc) || 'code ' + (r && r.code));
 
       state.kickedUids.add(member);
-      // 该成员可能既有推流又有观看会话，按成员名清掉所有本地痕迹。
       Array.from(state.roster.entries()).forEach(([key, info]) => {
         if (info.member === member || key === member) state.roster.delete(key);
       });
@@ -375,63 +578,54 @@
       });
       renderMembers();
       refreshTargetOptions();
-      log('已把 ' + label + ' 移出房间，服务端关闭了 ' + r.kicked + ' 个会话', 'warn');
+      log('已把 ' + label + ' 移出房间，服务端关闭了 ' + r.kicked + ' 个会话', 'warn', 'KICK');
       showBanner('已把 ' + label + ' 移出房间（120 秒内不能重新加入）', 'warn');
     } catch (e) {
-      log('移出 ' + label + ' 失败：' + e.message, 'error');
+      log('移出 ' + label + ' 失败：' + e.message, 'error', 'KICK');
+      showBanner('移出 ' + label + ' 失败：' + e.message, 'bad');
     }
   }
+
 
   // 被房主移出后，本端停止一切重连，避免继续打扰房间。
   function handleKicked() {
     if (state.kicked) return;
     state.kicked = true;
     state.joined = false;
-    document.body.classList.remove('joined');
     state.reconnecting = false;
     clearTimeout(state.statsTimer);
     clearTimeout(state.memberTimer);
     clearTimeout(state.netemTimer);
     clearTimeout(state.reconnectTimer);
     clearTimeout(state.pubDisconnectTimer);
+    clearInterval(state.speakerTimer);
+    state.speakerTimer = null;
+    stopDuration(false);
     state.pubGen++;
     for (const sub of Array.from(state.subs.values())) {
       sub.closed = true;
       clearTimeout(sub.timer);
       clearTimeout(sub.restartTimer);
-      try {
-        if (sub.session) sub.session.close();
-      } catch (e) {}
+      try { if (sub.session) sub.session.close(); } catch (e) {}
     }
     state.subs.clear();
-    try {
-      if (state.publishSession) state.publishSession.close();
-    } catch (e) {}
+    Array.from(audio.nodes.keys()).forEach(analyserDetach);
+    try { if (state.publishSession) state.publishSession.close(); } catch (e) {}
     state.publishSession = null;
-    setPubBadge('已被移出', 'bad');
+    setConn('kicked');
+    hideStageState();
     $('#joinOverlay').classList.add('hidden');
     $('#kickedOverlay').classList.remove('hidden');
-    log('你已被房主移出房间', 'error');
+    log('你已被房主移出房间', 'error', 'KICK');
   }
 
-  // ---------- 订阅 ----------
+  /* ================= 订阅 ================= */
   function createSubscription(uid) {
-    const sub = {
-      uid,
-      session: null,
-      sampler: null,
-      gen: 0,
-      retry: 0,
-      timer: null,
-      restartTimer: null,
-      stall: 0,
-      lastBytes: 0,
-      closed: false,
-    };
+    const sub = { uid, session: null, sampler: null, gen: 0, retry: 0, timer: null, restartTimer: null, stall: 0, lastBytes: 0, closed: false };
     state.subs.set(uid, sub);
     makeTile(uid, false);
     refreshTargetOptions();
-    log('发现成员：' + displayName(uid) + '，开始拉流', 'info');
+    log('发现成员：' + displayName(uid) + '，开始拉流', 'info', 'JOIN');
     startSubscription(sub);
   }
 
@@ -454,27 +648,19 @@
           if (tile) attachStream(tile, stream);
         },
       });
-      if (gen !== sub.gen) {
-        session.close();
-        return;
-      }
+      if (gen !== sub.gen) { session.close(); return; }
       sub.session = session;
       sub.sampler = new Metrics.StatsSampler(session.pc, 'sub', sub.uid);
       sub.retry = 0;
       sub.stall = 0;
-      log('已订阅 ' + displayName(sub.uid), 'good');
+      log('已订阅 ' + displayName(sub.uid), 'good', 'JOIN');
     } catch (e) {
       if (gen !== sub.gen) return;
-      if (e && e.status === 403) {
-        handleKicked();
-        return;
-      }
+      if (e && e.status === 403) { handleKicked(); return; }
       sub.retry++;
       const delay = Math.min(8000, 800 * Math.pow(1.7, sub.retry));
-      log('订阅 ' + displayName(sub.uid) + ' 失败（' + (e.status || e.message) + '），' + Math.round(delay / 1000) + 's 后重试', 'warn');
-      if (sub.retry <= 8 && state.members.has(sub.uid)) {
-        sub.timer = setTimeout(() => startSubscription(sub), delay);
-      }
+      log('订阅 ' + displayName(sub.uid) + ' 失败（' + (e.status || e.message) + '），' + Math.round(delay / 1000) + 's 后重试', 'warn', 'NET');
+      if (sub.retry <= 8 && state.members.has(sub.uid)) sub.timer = setTimeout(() => startSubscription(sub), delay);
     }
   }
 
@@ -498,13 +684,11 @@
     if (sub.closed || !state.members.has(sub.uid)) return;
     clearTimeout(sub.timer);
     clearTimeout(sub.restartTimer);
-    try {
-      if (sub.session) sub.session.close();
-    } catch (e) {}
+    try { if (sub.session) sub.session.close(); } catch (e) {}
     sub.session = null;
     sub.sampler = null;
     sub.gen++;
-    log('订阅 ' + displayName(sub.uid) + ' 重连：' + reason, 'warn');
+    log('订阅 ' + displayName(sub.uid) + ' 重连：' + reason, 'warn', 'NET');
     sub.timer = setTimeout(() => startSubscription(sub), 700);
   }
 
@@ -514,37 +698,34 @@
     sub.closed = true;
     clearTimeout(sub.timer);
     clearTimeout(sub.restartTimer);
-    try {
-      if (sub.session) sub.session.close();
-    } catch (e) {}
+    try { if (sub.session) sub.session.close(); } catch (e) {}
     state.subs.delete(uid);
+    analyserDetach(uid);
+    if (state.activeSpeaker === uid) {
+      state.activeSpeaker = null;
+      $$('#videoGrid .tile').forEach((t) => t.classList.remove('speaking'));
+    }
+    if (state.mainUid === uid) state.mainUid = null;
     const tile = tileOf(uid);
     if (tile) tile.remove();
-    updateGridMode();
+    updateStageLayout();
     if (state.selected === uid) selectTarget('self');
     refreshTargetOptions();
   }
 
-  // ---------- 发布 ----------
+  /* ================= 发布 ================= */
   async function getMedia() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error('浏览器不支持 getUserMedia（需要 HTTPS 或 localhost）');
     }
     const constraints = {
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: {
-        width: { ideal: 1280, max: 1280 },
-        height: { ideal: 720, max: 720 },
-        frameRate: { ideal: 30, max: 30 },
-        facingMode: 'user',
-      },
+      video: { width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 }, frameRate: { ideal: 30, max: 30 }, facingMode: 'user' },
     };
     try {
       return await navigator.mediaDevices.getUserMedia(constraints);
     } catch (e) {
-      if (e.name === 'OverconstrainedError') {
-        return await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-      }
+      if (e.name === 'OverconstrainedError') return await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
       throw e;
     }
   }
@@ -555,19 +736,16 @@
 
   async function publishOnce() {
     if (state.leaving) return;
+    if (state.shareStream) stopShare();
     state.pubClosing = true;
-    if (state.publishSession) {
-      try {
-        state.publishSession.close();
-      } catch (e) {}
-    }
+    if (state.publishSession) { try { state.publishSession.close(); } catch (e) {} }
     state.publishSession = null;
     state.pubSampler = null;
     state.abr = null;
     state.pubClosing = false;
 
     const gen = ++state.pubGen;
-    setPubBadge('连接中…', 'warn');
+    setConn('connecting');
     const session = await SrsRtc.publish({
       baseUrl: MEET.rtcBase,
       app: MEET.app + '-' + state.room,
@@ -577,12 +755,9 @@
       mediaStream: state.localStream,
       maxBitrate: MEET.defaultMaxBitrate,
       onState: (s) => onPubState(gen, s),
-      onIceError: (e) => log('ICE candidate 错误：' + (e && e.errorText ? e.errorText : ''), 'warn'),
+      onIceError: (e) => log('ICE candidate 错误：' + (e && e.errorText ? e.errorText : ''), 'warn', 'SYS'),
     });
-    if (gen !== state.pubGen) {
-      session.close();
-      return;
-    }
+    if (gen !== state.pubGen) { session.close(); return; }
     state.publishSession = session;
     state.pubSampler = new Metrics.StatsSampler(session.pc, 'pub', '我');
     state.pubStall = 0;
@@ -595,24 +770,26 @@
       onUpdate: renderAbr,
     });
     if (state.abrEnabled) state.abr.enable();
-    else state.abr.disable();
-    setPubBadge('已连接', 'ok');
+    else state.abr.disable(1200);
+    setConn(state.joined && state.watchOnly ? 'watch' : 'connected');
+    hideStageState();
     hideBanner();
-    log('WHIP 推流成功' + (state.eip ? '（经弱网网关 ' + state.eip + '）' : '（直连）'), 'good');
+    log('WHIP 推流成功' + (state.eip ? '（经弱网网关 ' + state.eip + '）' : '（直连）'), 'good', 'SYS');
   }
 
   function onPubState(gen, s) {
     if (gen !== state.pubGen || state.pubClosing) return;
     if (s.connectionState === 'connected') {
-      setPubBadge('已连接', 'ok');
+      setConn(state.watchOnly ? 'watch' : 'connected');
       clearTimeout(state.pubDisconnectTimer);
       return;
     }
     if (s.connectionState === 'failed') {
-      setPubBadge('已断开', 'bad');
+      setConn('disconnected');
       schedulePublishReconnect('ICE failed');
     } else if (s.connectionState === 'disconnected') {
-      setPubBadge('重连中', 'warn');
+      setConn('reconnecting');
+      showStageState('reconnecting', '连接中断', '正在等待连接恢复…');
       clearTimeout(state.pubDisconnectTimer);
       state.pubDisconnectTimer = setTimeout(() => {
         if (gen === state.pubGen && state.publishSession && state.publishSession.pc.connectionState !== 'connected') {
@@ -625,24 +802,26 @@
   function schedulePublishReconnect(reason) {
     if (state.leaving || state.reconnecting) return;
     if (!state.joined) return;
-    // 仅观看模式没有上行，不存在重连
     if (state.watchOnly) return;
     state.reconnecting = true;
     state.reconnectAttempts++;
     const attempt = state.reconnectAttempts;
     if (attempt > 6) {
-      showBanner('上行重连失败，点击底部“重连”重试：' + reason, 'bad');
       state.reconnecting = false;
+      setConn('disconnected');
+      showStageState('disconnected', '连接已断开', '上行重连失败：' + reason + '。请检查网络后重新连接。');
+      log('上行重连失败，等待手动重新连接：' + reason, 'error', 'NET');
       return;
     }
     const delay = Math.min(10000, 800 * Math.pow(1.7, attempt));
-    showBanner('上行连接中断（' + reason + '），' + Math.round(delay / 1000) + 's 后进行第 ' + attempt + ' 次重连…', 'warn');
-    log('上行重连第 ' + attempt + ' 次：' + reason, 'warn');
+    setConn('reconnecting');
+    showStageState('reconnecting', '正在重连…', '第 ' + attempt + ' 次重连 · ' + Math.round(delay / 1000) + 's 后恢复（' + reason + '）');
+    log('上行重连第 ' + attempt + ' 次：' + reason, 'warn', 'NET');
     clearTimeout(state.reconnectTimer);
     state.reconnectTimer = setTimeout(async () => {
       try {
         if (!tracksLive()) {
-          log('本地媒体轨道已结束，重新申请摄像头/麦克风', 'warn');
+          log('本地媒体轨道已结束，重新申请摄像头/麦克风', 'warn', 'SYS');
           state.localStream = await getMedia();
           updateLocalPreview();
           applyMicCamUI();
@@ -650,14 +829,13 @@
         await publishOnce();
         state.reconnecting = false;
         state.reconnectAttempts = 0;
-        log('上行重连成功', 'good');
+        setConn('connected');
+        hideStageState();
+        log('上行重连成功', 'good', 'NET');
       } catch (e) {
         state.reconnecting = false;
-        if (e && e.status === 403) {
-          handleKicked();
-          return;
-        }
-        log('上行重连失败：' + e.message, 'error');
+        if (e && e.status === 403) { handleKicked(); return; }
+        log('上行重连失败：' + e.message, 'error', 'NET');
         schedulePublishReconnect('重连失败');
       }
     }, delay);
@@ -668,27 +846,25 @@
     state.reconnectAttempts = 0;
     state.reconnecting = false;
     clearTimeout(state.reconnectTimer);
-    showBanner('正在手动重连…', 'warn');
-    for (const sub of Array.from(state.subs.values())) {
-      restartSubscription(sub, '手动重连');
-    }
+    setConn('reconnecting');
+    showStageState('reconnecting', '正在重连…', '手动重连中');
+    for (const sub of Array.from(state.subs.values())) restartSubscription(sub, '手动重连');
     state.pubGen++;
     if (state.watchOnly) {
       state.reconnecting = false;
-      hideBanner();
+      hideStageState();
+      setConn('watch');
       return;
     }
     publishOnce()
-      .then(() => {
-        state.reconnecting = false;
-        hideBanner();
-      })
-      .catch((e) => showBanner('重连失败：' + e.message, 'bad'));
+      .then(() => { state.reconnecting = false; setConn('connected'); hideStageState(); })
+      .catch((e) => { setConn('disconnected'); showStageState('disconnected', '重连失败', (e && e.message) || '请稍后再试'); });
   }
 
-  // ---------- ABR UI ----------
+  /* ================= ABR UI ================= */
   function initAbrLadder() {
     const wrap = $('#abrLadder');
+    if (!wrap) return;
     for (let i = 0; i < Governance.LADDER.length; i++) {
       const d = MU.el('i');
       d.dataset.level = String(i);
@@ -698,38 +874,62 @@
 
   function onAbrEvent(ev) {
     if (ev.type === 'abr') {
-      log('ABR → L' + ev.level + ' ' + ev.kbps + 'kbps ' + ev.width + '×' + ev.height + '@' + ev.fps + '（' + ev.reason + '）', ev.level >= 5 ? 'warn' : 'info');
+      log('ABR → L' + ev.level + ' ' + ev.kbps + 'kbps ' + ev.width + '×' + ev.height + '@' + ev.fps + '（' + ev.reason + '）', ev.level >= 5 ? 'warn' : 'info', 'ABR');
     } else if (ev.type === 'abr-off') {
-      log('ABR 已关闭，固定 ' + ev.kbps + 'kbps', 'info');
+      log('ABR 已关闭，固定 ' + ev.kbps + 'kbps', 'info', 'ABR');
     }
   }
 
   function renderAbr(snap) {
     if (!snap) return;
-    $('#abrState').textContent = snap.enabled
-      ? 'L' + snap.level + ' · ' + snap.kbps + ' kbps'
-      : '固定 ' + snap.kbps + ' kbps';
+    state.abrSnap = snap;
+    $('#abrState').textContent = snap.enabled ? 'L' + snap.level + ' · ' + snap.kbps + ' kbps' : '固定 ' + snap.kbps + ' kbps';
     $('#abrReason').textContent = snap.enabled
       ? snap.width + '×' + snap.height + '@' + snap.fps + ' · ' + snap.reason + (snap.audioFirst ? ' · 音频优先' : '')
       : 'ABR 关闭，码率不随网络变化';
-    MU.$$('#abrLadder i').forEach((el) => {
+    $('#gaugeLv').textContent = snap.enabled ? 'L' + snap.level : '关';
+    $$('#abrLadder i').forEach((el) => {
       el.classList.toggle('on', snap.enabled && Number(el.dataset.level) <= snap.level);
       el.classList.toggle('current', snap.enabled && Number(el.dataset.level) === snap.level);
     });
-    // 订阅端没有发送控制权
     $('#abrBox').classList.toggle('sub', state.selected !== 'self');
   }
 
-  // ---------- 质量面板 ----------
+  /* ================= 质量面板 ================= */
   function initCharts() {
-    state.charts.bitrate = new Metrics.Sparkline($('#chartBitrate'), CHART_DEFS.bitrate);
-    state.charts.loss = new Metrics.Sparkline($('#chartLoss'), CHART_DEFS.loss);
-    state.charts.rtt = new Metrics.Sparkline($('#chartRtt'), CHART_DEFS.rtt);
-    state.charts.fps = new Metrics.Sparkline($('#chartFps'), CHART_DEFS.fps);
+    state.charts.bitrate = new Metrics.Sparkline($('#chartBitrate'), { color: '#2B5CFF', min: 0, grid: true, window: 60, maxScale: 1.18 });
+    state.charts.loss = new Metrics.Sparkline($('#chartLoss'), { color: '#E5484D', min: 0, mini: true, window: 60 });
+  }
+
+  /* 质量分弧形仪表：21 根刻度，按分数点亮；中间显示 ABR 档位 */
+  const GAUGE_N = 21;
+  function initGauge() {
+    const svg = $('#gaugeSvg');
+    if (!svg) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const cx = 60, cy = 66, r1 = 29, r2 = 45;
+    for (let i = 0; i < GAUGE_N; i++) {
+      const a = Math.PI + (i / (GAUGE_N - 1)) * Math.PI;
+      const ln = document.createElementNS(NS, 'line');
+      ln.setAttribute('x1', (cx + Math.cos(a) * r1).toFixed(1));
+      ln.setAttribute('y1', (cy + Math.sin(a) * r1).toFixed(1));
+      ln.setAttribute('x2', (cx + Math.cos(a) * r2).toFixed(1));
+      ln.setAttribute('y2', (cy + Math.sin(a) * r2).toFixed(1));
+      svg.appendChild(ln);
+    }
+  }
+  function renderGauge(score, cls) {
+    const g = $('#gauge');
+    if (!g) return;
+    g.dataset.grade = cls || 'muted';
+    const ticks = $$('#gaugeSvg line');
+    const n = score == null ? 0 : Math.max(0, Math.min(ticks.length, Math.round((score / 100) * ticks.length)));
+    ticks.forEach((t, i) => t.classList.toggle('on', i < n));
   }
 
   function refreshTargetOptions() {
     const sel = $('#statTarget');
+    if (!sel) return;
     const cur = state.selected;
     sel.innerHTML = '';
     const self = MU.el('option', null, '我（发送端）');
@@ -748,7 +948,7 @@
   function selectTarget(uid) {
     state.selected = uid;
     const sel = $('#statTarget');
-    if (Array.from(sel.options).some((o) => o.value === uid)) sel.value = uid;
+    if (sel && Array.from(sel.options).some((o) => o.value === uid)) sel.value = uid;
     renderStats();
     renderMembers();
   }
@@ -766,43 +966,48 @@
       $('#scoreVal').textContent = '--';
       $('#scoreGrade').textContent = '等待采样';
       $('#scoreGrade').className = 'qbadge muted';
-      ['#kBitrate', '#kRtt', '#kLoss', '#kJitter', '#kFps', '#kRes'].forEach((id) => ($(id).textContent = '--'));
+      $('#scoreRole').textContent = '尚未加入房间';
+      $('#kRes').textContent = '--';
+      ['#kRtt', '#kLoss', '#kJitter', '#kFps'].forEach((id) => ($(id).textContent = '--'));
+      $('#chartBitrateMax').textContent = '--';
+      renderGauge(null, 'muted');
       return;
     }
-    $('#scoreRing').style.setProperty('--p', s.score);
     $('#scoreVal').textContent = String(s.score);
     $('#scoreGrade').textContent = s.grade.text;
     $('#scoreGrade').className = 'qbadge ' + s.grade.cls;
-    $('#scoreRole').textContent = s.role === 'pub' ? '发布端（上行）' : '订阅端（下行）';
-    $('#scoreCodec').textContent = 'codec ' + (s.codec || '--');
-    $('#kBitrate').textContent = MU.fmtKbps(s.bitrate);
-    $('#kRtt').textContent = MU.fmtMs(s.rttMs);
-    $('#kLoss').textContent = MU.fmtPct(s.lossPct);
-    $('#kJitter').textContent = MU.fmtMs(s.jitterMs);
-    $('#kFps').textContent = s.fps > 0 ? Math.round(s.fps) + ' fps' : '--';
+    renderGauge(s.score, s.grade.cls);
+    $('#scoreRole').textContent = (s.role === 'pub' ? '发布端（上行）' : '订阅端（下行）') + (s.codec ? ' · ' + s.codec : '');
     $('#kRes').textContent = s.width && s.height ? s.width + '×' + s.height : '--';
+    $('#netQualLabel').textContent = state.selected === 'self' ? '本端网络质量' : '远端网络质量';
+    $('#kLossLabel').textContent = s.role === 'pub' ? '上行丢包率' : '接收丢包率';
+    $('#chartTitle').textContent = s.role === 'pub' ? '发送码率' : '接收码率';
+    $('#kRtt').textContent = s.rttMs > 0 ? String(Math.round(s.rttMs)) : '--';
+    $('#kLoss').textContent = isFinite(s.lossPct) ? (s.lossPct < 1 ? s.lossPct.toFixed(2) : s.lossPct.toFixed(1)) : '--';
+    $('#kJitter').textContent = s.jitterMs > 0 ? String(Math.round(s.jitterMs)) : '--';
+    $('#kFps').textContent = s.fps > 0 ? String(Math.round(s.fps)) : '--';
 
-    const h = sampler.history;
+    const h = sampler.history || [];
     state.charts.bitrate.set(h.map((x) => x.bitrate));
     state.charts.loss.set(h.map((x) => x.lossPct));
-    state.charts.rtt.set(h.map((x) => x.rttMs));
-    state.charts.fps.set(h.map((x) => x.fps));
     $('#chartBitrateMax').textContent = MU.fmtKbps(s.bitrate);
-    $('#chartLossMax').textContent = MU.fmtPct(s.lossPct);
-    $('#chartRttMax').textContent = MU.fmtMs(s.rttMs);
-    $('#chartFpsMax').textContent = s.fps > 0 ? Math.round(s.fps) + '' : '--';
     $('#abrBox').classList.toggle('sub', state.selected !== 'self');
   }
 
-  // ---------- 统计循环 ----------
+  /* ================= 统计循环 ================= */
   async function sampleOne(sampler, tileUid, isPub) {
     const s = await sampler.sample();
     if (!s) return;
     const tile = tileOf(tileUid);
     setTileQuality(tile, s.grade, s.bitrate, s.width ? s.width + '×' + s.height : '');
     if (isPub) {
+      // 质量档位变化 → 记一条“网络变化”事件
+      const gNow = s.grade ? s.grade.text : '';
+      if (gNow && state.lastSelfGrade && gNow !== state.lastSelfGrade) {
+        log('网络质量变化：' + state.lastSelfGrade + ' → ' + gNow + '（' + s.score + ' 分）', gNow === '优秀' || gNow === '良好' ? 'info' : 'warn', 'NET');
+      }
+      if (gNow) state.lastSelfGrade = gNow;
       if (state.abr) state.abr.update(s);
-      // 上行看门狗：连续 5s 字节数不增长，且本地仍有媒体，判定假连接
       const mediaOn = state.localStream && state.localStream.getTracks().some((t) => t.enabled);
       if (mediaOn) {
         if (s.bytes > state.pubLastBytes + 100) {
@@ -846,16 +1051,23 @@
     state.statsTimer = setTimeout(statsLoop, 1000);
   }
 
-  // ---------- 麦克风/摄像头 ----------
+  /* ================= 麦克风 / 摄像头 / 共享 ================= */
   function applyMicCamUI() {
     const a = state.localStream && state.localStream.getAudioTracks()[0];
     const v = state.localStream && state.localStream.getVideoTracks()[0];
-    $('#btnMic').classList.toggle('off', !a || !a.enabled);
-    $('#btnCam').classList.toggle('off', !v || !v.enabled);
-    $('#btnMic').querySelector('span:last-child').textContent = a && a.enabled ? '麦克风' : '麦克风已关';
-    $('#btnCam').querySelector('span:last-child').textContent = v && v.enabled ? '摄像头' : '摄像头已关';
+    const micOn = !!(a && a.enabled);
+    const camOn = !!(v && v.enabled);
+    const bm = $('#btnMic');
+    const bc = $('#btnCam');
+    bm.classList.toggle('is-off', !micOn);
+    bc.classList.toggle('is-off', !camOn);
+    bm.querySelector('.ctrl-label').textContent = micOn ? '麦克风' : '麦克风关';
+    bc.querySelector('.ctrl-label').textContent = camOn ? '摄像头' : '摄像头关';
     const tile = tileOf(state.uid);
-    if (tile) tile.classList.toggle('no-video', !v || !v.enabled);
+    if (tile) {
+      tile.classList.toggle('no-video', !camOn);
+      tile.classList.toggle('mic-off', !micOn);
+    }
   }
 
   function toggleMic() {
@@ -864,7 +1076,7 @@
     if (!t) return;
     t.enabled = !t.enabled;
     applyMicCamUI();
-    log('麦克风' + (t.enabled ? '开启' : '关闭'), 'info');
+    log('麦克风' + (t.enabled ? '开启' : '关闭'), 'info', 'SYS');
   }
 
   function toggleCam() {
@@ -873,10 +1085,49 @@
     if (!t) return;
     t.enabled = !t.enabled;
     applyMicCamUI();
-    log('摄像头' + (t.enabled ? '开启' : '关闭'), 'info');
+    log('摄像头' + (t.enabled ? '开启' : '关闭'), 'info', 'SYS');
   }
 
-  // ---------- 加入 / 离开 ----------
+  function stopShare() {
+    const s = state.shareStream;
+    if (!s) return;
+    state.shareStream = null;
+    s.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
+    const camTrack = state.localStream && state.localStream.getVideoTracks()[0];
+    const sender = state.publishSession && state.publishSession.videoSender;
+    if (sender && camTrack) sender.replaceTrack(camTrack).catch(() => {});
+    $('#btnShare').classList.remove('is-on');
+    const tile = tileOf(state.uid);
+    if (tile) {
+      tile.classList.remove('sharing');
+      if (state.localStream) attachStream(tile, state.localStream);
+    }
+    log('已停止共享屏幕', 'info', 'SYS');
+  }
+
+  async function toggleShare() {
+    if (state.shareStream) { stopShare(); return; }
+    if (!state.joined || state.watchOnly || !state.publishSession || !state.publishSession.videoSender) {
+      showBanner('当前无法共享屏幕（未加入房间或处于仅观看模式）', 'warn');
+      return;
+    }
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) throw new Error('当前浏览器不支持屏幕共享');
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const track = s.getVideoTracks()[0];
+      await state.publishSession.videoSender.replaceTrack(track);
+      state.shareStream = s;
+      const tile = tileOf(state.uid);
+      if (tile) { tile.classList.add('sharing'); attachStream(tile, s); }
+      $('#btnShare').classList.add('is-on');
+      track.addEventListener('ended', () => { if (state.shareStream === s) stopShare(); });
+      log('开始共享屏幕', 'info', 'SYS');
+    } catch (e) {
+      log('屏幕共享失败：' + (e && e.message ? e.message : e), 'warn', 'SYS');
+    }
+  }
+
+  /* ================= 加入 / 离开 ================= */
   function syncUrl() {
     const u = new URL(location.href);
     u.searchParams.set('room', state.room);
@@ -887,38 +1138,44 @@
     history.replaceState(null, '', u.toString());
   }
 
+  function startSpeakerLoop() {
+    clearInterval(state.speakerTimer);
+    if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
+    state.speakerTimer = setInterval(speakerTick, 320);
+  }
+
   async function join() {
     const btn = $('#btnJoin');
     const err = $('#joinError');
     err.textContent = '';
     state.name = $('#joinName').value.trim() || 'guest';
     state.room = sanitizeRoom($('#joinRoom').value);
+    const av = $('#userAvatar');
+    if (av) av.textContent = (state.name || '我').trim().charAt(0).toUpperCase() || '我';
     const useNetem = $('#joinNetem').checked;
     state.eip = useNetem ? MU.netemEip(MEET.netemUdpPort) : '';
     state.memberName = asciiName(state.name);
     state.uid = state.memberName + '-' + MU.rand4();
     $('#roomId').textContent = state.room;
-    $('#netBadge').textContent = state.eip ? '弱网网关' : '直连';
-    $('#netBadge').className = 'badge ' + (state.eip ? 'warn' : 'muted');
+    updateNetBadge();
     syncUrl();
+    setConn('connecting');
 
     btn.disabled = true;
     btn.textContent = '正在申请设备…';
     try {
       try {
         state.localStream = await getMedia();
-        log('已获取本地音视频：' + state.localStream.getTracks().map((t) => t.kind).join(' + '), 'good');
+        log('已获取本地音视频：' + state.localStream.getTracks().map((t) => t.kind).join(' + '), 'good', 'SYS');
         makeTile(state.uid, true);
         updateLocalPreview();
         applyMicCamUI();
       } catch (e) {
-        // 没有摄像头/麦克风（虚拟机、远程桌面、无外设的电脑很常见）时降级为仅观看，
-        // 这样任意一台电脑都能加入房间并看到其他人的画面。
         state.watchOnly = true;
         const why = (e && (e.name || e.message)) || '未知原因';
-        log('无法获取摄像头/麦克风（' + why + '），以“仅观看”模式加入', 'warn');
+        log('无法获取摄像头/麦克风（' + why + '），以“仅观看”模式加入', 'warn', 'SYS');
         showBanner('本机没有可用的摄像头/麦克风，已按“仅观看”加入房间', 'warn');
-        setPubBadge('仅观看', 'muted');
+        setConn('watch');
         applyMicCamUI();
       }
       $('#joinOverlay').classList.add('hidden');
@@ -929,25 +1186,20 @@
       }
       state.joined = true;
       state.reconnectAttempts = 0;
-      document.body.classList.add('joined');
-      $('#controlHint').textContent = '房间 ' + state.room + ' · ' + state.uid;
+      startDuration(Date.now());
+      startSpeakerLoop();
       await refreshMembers();
       statsLoop();
       state.memberTimer = setInterval(refreshMembers, 2000);
       state.netemTimer = setInterval(() => {
         if (!$('#netemSheet').classList.contains('hidden')) loadNetemState();
       }, 2000);
-      log('已加入房间 ' + state.room, 'good');
+      log('已加入房间 ' + state.room, 'good', 'JOIN');
     } catch (e) {
       if (e && e.status === 403) {
         btn.disabled = false;
         btn.textContent = '加入会议';
-        if (state.publishSession) {
-          try {
-            state.publishSession.close();
-          } catch (_) {}
-          state.publishSession = null;
-        }
+        if (state.publishSession) { try { state.publishSession.close(); } catch (_) {} state.publishSession = null; }
         handleKicked();
         return;
       }
@@ -955,13 +1207,9 @@
       err.textContent = '加入失败：' + msg;
       btn.disabled = false;
       btn.textContent = '重新加入';
-      log('加入失败：' + msg, 'error');
-      if (state.publishSession) {
-        try {
-          state.publishSession.close();
-        } catch (_) {}
-        state.publishSession = null;
-      }
+      setConn('idle');
+      log('加入失败：' + msg, 'error', 'SYS');
+      if (state.publishSession) { try { state.publishSession.close(); } catch (_) {} state.publishSession = null; }
       if (!state.localStream) $('#joinOverlay').classList.remove('hidden');
     }
   }
@@ -973,38 +1221,65 @@
     clearTimeout(state.netemTimer);
     clearTimeout(state.reconnectTimer);
     clearTimeout(state.pubDisconnectTimer);
+    clearInterval(state.speakerTimer);
+    state.speakerTimer = null;
     state.pubGen++;
     for (const sub of Array.from(state.subs.values())) {
       sub.closed = true;
       clearTimeout(sub.timer);
       clearTimeout(sub.restartTimer);
-      try {
-        if (sub.session) sub.session.close();
-      } catch (e) {}
+      try { if (sub.session) sub.session.close(); } catch (e) {}
     }
     state.subs.clear();
-    try {
-      if (state.publishSession) state.publishSession.close();
-    } catch (e) {}
+    try { if (state.publishSession) state.publishSession.close(); } catch (e) {}
     if (state.localStream) state.localStream.getTracks().forEach((t) => t.stop());
     location.href = 'index.html';
   }
 
-  // ---------- 初始化 ----------
+  /* ================= 标签页 & 右侧面板 ================= */
+  function sideOpen() { return !$('#sidePanel').classList.contains('hidden'); }
+  function syncDock() {
+    const open = sideOpen();
+    const bm = $('#btnMembers');
+    const bn = $('#btnNet');
+    if (bm) bm.classList.toggle('is-active', open && state.tab === 'members');
+    if (bn) bn.classList.toggle('is-active', open && state.tab === 'network');
+  }
+  function switchTab(name) {
+    state.tab = name;
+    $$('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.tab === name));
+    $$('.pane').forEach((p) => p.classList.toggle('is-active', p.dataset.pane === name));
+    if (name === 'network') Object.values(state.charts).forEach((c) => c.draw());
+    syncDock();
+  }
+  function openSide(tab) {
+    $('#sidePanel').classList.remove('hidden');
+    $('#app').classList.remove('side-hidden');
+    switchTab(tab || state.tab || 'network');
+    Object.values(state.charts).forEach((c) => c.draw());
+  }
+  function closeSide() {
+    $('#sidePanel').classList.add('hidden');
+    $('#app').classList.add('side-hidden');
+    syncDock();
+  }
+  function toggleSide(tab) {
+    if (sideOpen() && state.tab === tab) closeSide();
+    else openSide(tab);
+  }
+
+  /* ================= 演示模式（仅预览） ================= */
+
+
+
+
+
+
+
+  /* ================= 初始化 ================= */
   function init() {
-    state.room = sanitizeRoom(q.get('room') || MEET.defaultRoom);
-    state.name = (q.get('name') || '').slice(0, 20);
-    const useNetem = q.get('netem') === '1' || !!q.get('eip');
-    state.eip = q.get('eip') || (useNetem ? MU.netemEip(MEET.netemUdpPort) : '');
-
-    $('#roomId').textContent = state.room;
-    $('#joinName').value = state.name;
-    $('#joinRoom').value = state.room;
-    $('#joinNetem').checked = useNetem;
-    $('#netBadge').textContent = state.eip ? '弱网网关' : '直连';
-    $('#netBadge').className = 'badge ' + (state.eip ? 'warn' : 'muted');
-
     initCharts();
+    initGauge();
     initAbrLadder();
     initNetemProfiles();
     refreshTargetOptions();
@@ -1013,41 +1288,16 @@
     $('#btnLeave').addEventListener('click', leave);
     $('#btnMic').addEventListener('click', toggleMic);
     $('#btnCam').addEventListener('click', toggleCam);
-    $('#btnReconnect').addEventListener('click', manualReconnect);
-    $('#btnClearLog').addEventListener('click', () => ($('#eventLog').innerHTML = ''));
-    $('#btnStats').addEventListener('click', () => {
-      if ($('#sidePanel').classList.contains('closed') || $('#paneStats').classList.contains('hidden')) {
-        openSide('stats');
-        $('#btnStats').classList.add('active');
-      } else {
-        closeSide();
-        $('#btnStats').classList.remove('active');
-      }
-    });
-    $('#btnMembers').addEventListener('click', () => {
-      if ($('#sidePanel').classList.contains('closed') || !$('#paneStats').classList.contains('hidden')) {
-        openSide('members');
-        $('#btnMembers').classList.add('active');
-      } else {
-        closeSide();
-        $('#btnMembers').classList.remove('active');
-      }
-    });
-    $('#tabMembers').addEventListener('click', () => setSideTab('members'));
-    $('#tabStats').addEventListener('click', () => {
-      setSideTab('stats');
-      $('#btnStats').classList.add('active');
-      $('#btnMembers').classList.remove('active');
-    });
-    $('#btnDrawerClose').addEventListener('click', () => {
-      closeSide();
-      $('#btnStats').classList.remove('active');
-      $('#btnMembers').classList.remove('active');
-    });
+    $('#btnShare').addEventListener('click', toggleShare);
+    $('#btnStateRetry').addEventListener('click', manualReconnect);
+    $('#btnClearLog').addEventListener('click', () => { $('#eventLog').innerHTML = ''; });
+    $('#btnMembers').addEventListener('click', () => toggleSide('members'));
+    $('#btnNet').addEventListener('click', () => toggleSide('network'));
+    $('#btnCloseSide').addEventListener('click', closeSide);
     $('#btnAbr').addEventListener('click', () => {
       state.abrEnabled = !state.abrEnabled;
-      $('#btnAbr').classList.toggle('active', state.abrEnabled);
-      $('#btnAbr').querySelector('span:last-child').textContent = state.abrEnabled ? 'ABR 开' : 'ABR 关';
+      $('#btnAbr').classList.toggle('is-on', state.abrEnabled);
+      $('#btnAbr').querySelector('span').textContent = state.abrEnabled ? 'ABR 开' : 'ABR 关';
       if (state.abr) {
         if (state.abrEnabled) state.abr.enable();
         else state.abr.disable(1200);
@@ -1055,6 +1305,7 @@
     });
     $('#btnNetem').addEventListener('click', openNetemSheet);
     $('#btnCloseSheet').addEventListener('click', () => $('#netemSheet').classList.add('hidden'));
+    $('#netemSheet').addEventListener('click', (e) => { if (e.target === $('#netemSheet')) $('#netemSheet').classList.add('hidden'); });
     $('#btnJoinNetem').addEventListener('click', () => {
       syncUrl();
       const u = new URL(location.href);
@@ -1074,52 +1325,83 @@
       if (state.eip) u.searchParams.set('netem', '1');
       try {
         await navigator.clipboard.writeText(u.toString());
-        log('邀请链接已复制', 'good');
+        log('邀请链接已复制', 'good', 'SYS');
+        showBanner('邀请链接已复制，发给同伴即可加入', 'good');
       } catch (e) {
         prompt('复制邀请链接：', u.toString());
       }
     });
     $('#statTarget').addEventListener('change', (e) => selectTarget(e.target.value));
+
+    // 更多菜单 & 全屏
+    const moreMenu = $('#moreMenu');
+    $('#btnMore').addEventListener('click', (e) => { e.stopPropagation(); moreMenu.classList.toggle('hidden'); });
+    document.addEventListener('click', (e) => {
+      if (!moreMenu.classList.contains('hidden') && !e.target.closest('#moreMenu') && !e.target.closest('#btnMore')) moreMenu.classList.add('hidden');
+    });
+    $('#menuNetem').addEventListener('click', () => { moreMenu.classList.add('hidden'); openNetemSheet(); });
+    $('#menuCopy').addEventListener('click', () => { moreMenu.classList.add('hidden'); $('#btnCopy').click(); });
+    $('#menuHome').addEventListener('click', () => { location.href = 'index.html'; });
+    $('#btnFull').addEventListener('click', () => {
+      try {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen();
+      } catch (e) {}
+    });
     $('#memberList').addEventListener('click', (e) => {
       const kick = e.target.closest('.member-kick');
-      if (kick) {
-        kickMember(kick.dataset.kick);
-        return;
-      }
+      if (kick) { kickMember(kick.dataset.kick); return; }
       const li = e.target.closest('.member');
       if (li) selectTarget(li.dataset.uid);
     });
-    $('#btnKickedHome').addEventListener('click', () => {
-      location.href = 'index.html';
-    });
+    $('#btnKickedHome').addEventListener('click', () => { location.href = 'index.html'; });
+
+    // 确认框
+    $('#confirmOk').addEventListener('click', () => closeConfirm(true));
+    $('#confirmCancel').addEventListener('click', () => closeConfirm(false));
+    $('#confirmDialog').addEventListener('click', (e) => { if (e.target === $('#confirmDialog')) closeConfirm(false); });
+
+    // 标签页
+    $$('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+    // 支持 ?tab=members|events|network 直达某个面板
+    switchTab(/^(members|events|network)$/.test(q.get('tab') || '') ? q.get('tab') : 'network');
+
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!moreMenu.classList.contains('hidden')) { moreMenu.classList.add('hidden'); return; }
+        if (!$('#confirmDialog').classList.contains('hidden')) { closeConfirm(false); return; }
+        if (!$('#netemSheet').classList.contains('hidden')) { $('#netemSheet').classList.add('hidden'); return; }
+      }
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (e.key === 'm' || e.key === 'M') toggleMic();
       if (e.key === 'v' || e.key === 'V') toggleCam();
     });
     window.addEventListener('beforeunload', () => {
-      if (state.publishSession) {
-        try {
-          state.publishSession.close();
-        } catch (e) {}
-      }
-      for (const sub of state.subs.values()) {
-        try {
-          if (sub.session) sub.session.close();
-        } catch (e) {}
-      }
+      if (state.publishSession) { try { state.publishSession.close(); } catch (e) {} }
+      for (const sub of state.subs.values()) { try { if (sub.session) sub.session.close(); } catch (e) {} }
     });
     window.addEventListener('resize', () => {
       Object.values(state.charts).forEach((c) => c.draw());
     });
 
-    setPubBadge('未加入', 'muted');
-    log('页面已就绪，房间 ' + state.room + (state.eip ? '，弱网网关 ' + state.eip : '，直连模式'), 'info');
+    // 移动端默认收起右侧面板，由底部「成员 / 网络」按钮唤出
+    if (window.matchMedia('(max-width: 768px)').matches) closeSide();
 
-    // 支持 ?autostart=1 自动加入（用于无头浏览器联调）
-    if (q.get('autostart') === '1' && state.name) {
-      setTimeout(join, 300);
-    }
+    
+    state.room = sanitizeRoom(q.get('room') || MEET.defaultRoom);
+    state.name = (q.get('name') || '').slice(0, 20);
+    const useNetem = q.get('netem') === '1' || !!q.get('eip');
+    state.eip = q.get('eip') || (useNetem ? MU.netemEip(MEET.netemUdpPort) : '');
+
+    $('#roomId').textContent = state.room;
+    $('#joinName').value = state.name;
+    $('#joinRoom').value = state.room;
+    $('#joinNetem').checked = useNetem;
+    updateNetBadge();
+    setConn('idle');
+    log('页面已就绪，房间 ' + state.room + (state.eip ? '，弱网网关 ' + state.eip : '，直连模式'), 'info', 'SYS');
+
+    if (q.get('autostart') === '1' && state.name) setTimeout(join, 300);
   }
 
   document.addEventListener('DOMContentLoaded', init);

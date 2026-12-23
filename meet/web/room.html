@@ -1,191 +1,289 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>会议室 · SRS Meet</title>
-  <link rel="stylesheet" href="css/app.css" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#F5F6F8" />
+<title>会议室 · SRS Meet</title>
+<meta name="description" content="SRS Meet 会议室：WHIP 推流、WHEP 订阅、实时质量与弱网治理。" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%230B1220'/><rect x='5' y='13' width='3.5' height='6' rx='1.75' fill='%23fff' opacity='.5'/><rect x='10.2' y='9' width='3.5' height='10' rx='1.75' fill='%23fff' opacity='.8'/><rect x='15.5' y='5' width='3.5' height='14' rx='1.75' fill='%23fff'/></svg>" />
+<link rel="stylesheet" href="css/room.css" />
 </head>
-<body class="room-page">
+<body>
+<div class="app" id="app">
+
+  <!-- ================= 顶栏 ================= -->
   <header class="topbar">
-    <a class="brand" href="index.html">
-      <span class="brand-mark">S</span>
-      <span class="brand-name">SRS Meet</span>
-    </a>
-
-    <button id="btnCopy" class="room-chip" title="复制邀请链接">
-      <i></i><b id="roomId">--</b><small>复制邀请</small>
-    </button>
-
-    <span id="controlHint" class="hint-inline"></span>
-
-    <div class="top-actions">
-      <span id="netBadge" class="badge">直连</span>
-      <span id="pubState" class="badge muted">未加入</span>
+    <div class="top-left">
+      <a class="brand" href="index.html" aria-label="SRS Meet 首页">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-name">SRS <em>Meet</em></span>
+      </a>
+      <span class="top-divider" aria-hidden="true"></span>
+      <span class="room-name"><b id="roomId">--</b></span>
+      <span class="net-chip" id="netBadge" data-on="0">直连</span>
+    </div>
+    <div class="top-mid">
+      <span class="conn" id="connStatus" data-state="idle">
+        <i class="conn-dot" aria-hidden="true"></i>
+        <span id="connText">未加入</span>
+        <i class="pill-sep" aria-hidden="true"></i>
+        <span class="pill-online">在线 <b id="onlineCount">—</b> 人</span>
+        <i class="pill-sep" aria-hidden="true"></i>
+        <span class="pill-dur" id="roomDuration">00:00</span>
+      </span>
+    </div>
+    <div class="top-right">
+      <button id="btnCopy" class="btn-invite" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5"/><path d="M18.5 7.5v6M15.5 10.5h6"/></svg>
+        <span>邀请</span>
+      </button>
+      <span class="avatar" id="userAvatar" aria-hidden="true">林</span>
     </div>
   </header>
 
-  <main class="room-main">
-    <section class="stage">
-      <div id="videoGrid" class="video-grid"></div>
+  <!-- ================= 工作区 ================= -->
+  <main class="workspace">
+    <section class="stage-area" id="stageArea" aria-label="视频舞台">
+      <div id="videoGrid" class="stage" data-n="0"></div>
 
+      <!-- 重连 / 断线状态 -->
+      <div id="stageState" class="stage-state" hidden>
+        <div class="state-box">
+          <span class="state-ico" aria-hidden="true"></span>
+          <span class="state-txt"><b id="stateTitle">正在重连</b><span id="stateDesc"></span></span>
+          <button id="btnStateRetry" class="btn btn-primary btn-sm" type="button">重新连接</button>
+        </div>
+      </div>
+
+      <!-- 加入房间 -->
       <div id="joinOverlay" class="overlay">
         <div class="join-card">
-          <span class="join-eyebrow">实时音视频</span>
-          <h2>加入会议</h2>
-          <p class="sub">填个名字就能进，房间里的其他人会自动出现在画面上。</p>
-          <label>你的名字
-            <input id="joinName" maxlength="20" placeholder="例如 alice" />
+          <span class="jc-eyebrow">SRS MEET</span>
+          <h2>加入房间</h2>
+          <p class="sub">浏览器直连 · WebRTC 实时通话 · 弱网自适应</p>
+          <label class="fld">显示名称
+            <input id="joinName" type="text" maxlength="20" placeholder="例如 林知夏" />
           </label>
-          <label>房间号
-            <input id="joinRoom" maxlength="32" placeholder="demo" />
+          <label class="fld">房间号
+            <input id="joinRoom" type="text" maxlength="32" placeholder="demo" />
           </label>
           <label class="check">
             <input type="checkbox" id="joinNetem" />
-            <span>启用弱网模拟（会中可切换丢包 / 延迟 / 限速）</span>
+            <span>启用弱网模拟网关（会中可切换丢包 / 延迟 / 限速）</span>
           </label>
-          <button id="btnJoin" class="primary block">进入房间</button>
+          <button id="btnJoin" class="primary block" type="button">加入会议</button>
           <p id="joinError" class="error"></p>
-          <p class="hint">没有摄像头或麦克风也能进，会自动以“仅观看”模式加入。</p>
+          <p class="hint">点击加入后才会申请摄像头与麦克风权限。没有摄像头 / 麦克风的设备会自动以“仅观看”模式加入。</p>
         </div>
       </div>
 
+      <!-- 被移出 -->
       <div id="kickedOverlay" class="overlay hidden">
-        <div class="join-card kicked-card">
-          <div class="kicked-icon">⛔</div>
+        <div class="notice">
+          <span class="notice-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8.4 8.4l7.2 7.2M15.6 8.4l-7.2 7.2"/></svg>
+          </span>
           <h2>你已被移出房间</h2>
-          <p class="sub">房主断开了你的连接，120 秒内不能重新加入。</p>
-          <button id="btnKickedHome" class="primary block">返回首页</button>
+          <p class="sub">房主把你移出了房间，服务端已断开你的推流与观看连接，120 秒内无法重新加入。</p>
+          <button id="btnKickedHome" class="primary block" type="button">返回首页</button>
         </div>
       </div>
+
+      <div id="banner" class="toast hidden" role="status" aria-live="polite"></div>
     </section>
+
+    <!-- 右侧面板 -->
+    <aside id="sidePanel" class="side" aria-label="房间信息面板">
+      <div class="tabs" role="tablist">
+        <button class="tab is-active" type="button" role="tab" data-tab="network">网络</button>
+        <button class="tab" type="button" role="tab" data-tab="members">成员<span class="tab-count" id="memberCount">0</span></button>
+        <button class="tab" type="button" role="tab" data-tab="events">事件</button>
+        <button class="tab-close" id="btnCloseSide" type="button" title="收起面板" aria-label="收起面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="tab-body">
+
+        <!-- Network -->
+        <section class="pane is-active" data-pane="network" role="tabpanel">
+          <div class="qual-head">
+            <span class="k-label" id="netQualLabel">本端网络质量</span>
+            <select id="statTarget" class="mini-select" aria-label="观测对象"></select>
+          </div>
+          <div class="qual-row">
+            <b id="scoreVal">--</b>
+            <span class="qual-max">/ 100</span>
+            <span id="scoreGrade" class="qbadge muted">等待采样</span>
+            <div class="gauge" id="gauge" data-grade="muted" aria-hidden="true">
+              <svg id="gaugeSvg" viewBox="0 0 120 74"></svg>
+              <b id="gaugeLv">--</b>
+            </div>
+          </div>
+          <small class="score-meta"><span id="scoreRole">尚未加入房间</span><i>·</i><span id="kRes">--</span></small>
+
+          <div id="abrBox" class="abr-line">
+            <span class="k-label">ABR</span>
+            <b id="abrState">未开启</b>
+            <small id="abrReason">--</small>
+            <button id="btnAbr" class="switch is-on" type="button"><span>ABR 开</span></button>
+          </div>
+          <div class="abr-ladder" id="abrLadder" aria-hidden="true"></div>
+
+          <div class="kpis2">
+            <div class="kpi2"><span>往返延时</span><div class="kv"><b id="kRtt">--</b><small>ms</small></div></div>
+            <div class="kpi2"><span id="kLossLabel">接收丢包率</span><div class="kv"><b id="kLoss">--</b><small>%</small></div><canvas id="chartLoss"></canvas></div>
+            <div class="kpi2"><span>抖动</span><div class="kv"><b id="kJitter">--</b><small>ms</small></div></div>
+            <div class="kpi2"><span>视频帧率</span><div class="kv"><b id="kFps">--</b><small>fps</small></div></div>
+          </div>
+
+          <div class="chart-card">
+            <header><span id="chartTitle">接收码率</span><b id="chartBitrateMax">--</b></header>
+            <canvas id="chartBitrate"></canvas>
+            <div class="axis"><span>-60 s</span><span>-30 s</span><span>现在</span></div>
+          </div>
+
+          <div class="netem">
+            <div class="netem-head">
+              <span class="k-label">弱网模拟</span>
+              <button id="btnNetem" class="link-btn" type="button">网关详情</button>
+            </div>
+            <div class="seg" id="netemSeg" role="group" aria-label="弱网模拟档位"></div>
+          </div>
+
+          <div class="srv-line">
+            <span>服务端</span><b id="serverView">--</b>
+            <a id="serverLink" href="monitor.html" target="_blank" rel="noopener">监控 →</a>
+          </div>
+        </section>
+
+        <!-- Members -->
+        <section class="pane" data-pane="members" role="tabpanel">
+          <p class="pane-hint">点击成员可切换 Network 的观测对象</p>
+          <ul id="memberList" class="member-list"></ul>
+        </section>
+
+        <!-- Events -->
+        <section class="pane" data-pane="events" role="tabpanel">
+          <div class="pane-head">
+            <p class="pane-hint">ABR 切换 · 网络变化 · 加入退出 · 移出成员</p>
+            <button id="btnClearLog" class="link-btn" type="button">清空</button>
+          </div>
+          <ul id="eventLog" class="event-log"></ul>
+        </section>
+
+      </div>
+    </aside>
   </main>
 
-  <aside id="sidePanel" class="side closed">
-    <header class="side-head">
-      <div class="side-tabs">
-        <button id="tabMembers" class="side-tab active">成员 <b id="memberCount">0</b></button>
-        <button id="tabStats" class="side-tab">质量</button>
-      </div>
-      <button id="btnDrawerClose" class="icon-btn" title="收起">✕</button>
-    </header>
-
-    <div class="side-body">
-      <section id="paneMembers" class="pane">
-        <ul id="memberList" class="member-list"></ul>
-        <p class="pane-hint">房主可点“移出”立刻断开对方连接，120 秒内不能再进。</p>
-      </section>
-
-      <section id="paneStats" class="pane hidden">
-        <div class="q-head">
-          <div id="scoreRing" class="score-ring" style="--p:0">
-            <div class="score-inner"><b id="scoreVal">--</b><span>分</span></div>
-          </div>
-          <div class="q-meta">
-            <select id="statTarget" class="mini-select"></select>
-            <span id="scoreGrade" class="qbadge">等待采样</span>
-            <small id="scoreRole">发布端</small>
-            <small id="scoreCodec">codec --</small>
-          </div>
-        </div>
-
-        <div class="kpis">
-          <div class="kpi"><span>码率</span><b id="kBitrate">--</b></div>
-          <div class="kpi"><span>帧率</span><b id="kFps">--</b></div>
-          <div class="kpi"><span>延时</span><b id="kRtt">--</b></div>
-          <div class="kpi"><span>丢包</span><b id="kLoss">--</b></div>
-        </div>
-
-        <details class="more">
-          <summary>更多指标与曲线</summary>
-          <div class="kpis compact">
-            <div class="kpi"><span>抖动</span><b id="kJitter">--</b></div>
-            <div class="kpi"><span>分辨率</span><b id="kRes">--</b></div>
-          </div>
-
-          <div class="charts">
-            <div class="chart-row"><span>码率</span><canvas id="chartBitrate"></canvas><b id="chartBitrateMax">--</b></div>
-            <div class="chart-row"><span>丢包</span><canvas id="chartLoss"></canvas><b id="chartLossMax">--</b></div>
-            <div class="chart-row"><span>RTT</span><canvas id="chartRtt"></canvas><b id="chartRttMax">--</b></div>
-            <div class="chart-row"><span>帧率</span><canvas id="chartFps"></canvas><b id="chartFpsMax">--</b></div>
-          </div>
-
-          <div id="abrBox" class="abr-box">
-            <div class="abr-head">
-              <span>自适应码率</span>
-              <b id="abrState">未开启</b>
-              <button id="btnAbr" class="mini-toggle active"><span class="dot"></span><span>ABR 开</span></button>
-            </div>
-            <div id="abrLadder" class="abr-ladder"></div>
-            <small id="abrReason">--</small>
-          </div>
-
-          <div class="server-line">
-            <span>服务端</span>
-            <b id="serverView">--</b>
-            <a id="serverLink" href="monitor.html" target="_blank">监控 →</a>
-          </div>
-        </details>
-
-        <div class="pane-actions">
-          <button id="btnReconnect" class="ghost tiny">重新连接</button>
-          <button id="btnNetem" class="ghost tiny">弱网演练</button>
-        </div>
-
-        <details class="more">
-          <summary>事件日志</summary>
-          <ul id="eventLog" class="event-log"></ul>
-          <button id="btnClearLog" class="ghost tiny block">清空日志</button>
-        </details>
-      </section>
+  <!-- ================= 底部控制栏 ================= -->
+  <footer class="controls">
+    <div class="ctl-left">
+      <span class="netlab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.4-3 8-7.5 9.5-4.5-1.5-7.5-5.1-7.5-9.5V6L12 3z"/><path d="M8.8 12.2l2.2 2.2 4.2-4.4"/></svg>
+        <span>rtc-netlab</span>
+      </span>
     </div>
-  </aside>
+    <div class="dock" role="toolbar" aria-label="房间控制">
+      <button id="btnMic" class="ctrl" type="button" title="麦克风 (M)">
+        <span class="ctrl-box"><span class="ctrl-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/><path d="M9 20.5h6"/><line class="ico-slash" x1="4.5" y1="4.5" x2="19.5" y2="19.5"/></svg>
+        </span></span>
+        <span class="ctrl-label">麦克风</span>
+      </button>
+      <button id="btnCam" class="ctrl" type="button" title="摄像头 (V)">
+        <span class="ctrl-box"><span class="ctrl-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5l5-3v9l-5-3"/><line class="ico-slash" x1="4.5" y1="4.5" x2="19.5" y2="19.5"/></svg>
+        </span></span>
+        <span class="ctrl-label">摄像头</span>
+      </button>
+      <button id="btnShare" class="ctrl" type="button" title="共享屏幕">
+        <span class="ctrl-box"><span class="ctrl-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M8.5 20h7"/><path d="M12 14.5V7.6"/><path d="M9.2 10.4L12 7.6l2.8 2.8"/></svg>
+        </span></span>
+        <span class="ctrl-label">共享屏幕</span>
+      </button>
+      <button id="btnMembers" class="ctrl" type="button" title="成员">
+        <span class="ctrl-box"><span class="ctrl-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.2 19.2c.5-3 2.8-4.7 5.8-4.7s5.3 1.7 5.8 4.7"/><path d="M16 5.6a3 3 0 0 1 0 5.8"/><path d="M17.6 14.8c2 .5 3.2 2 3.6 4.4"/></svg>
+        </span></span>
+        <span class="ctrl-label">成员</span>
+      </button>
+      <button id="btnNet" class="ctrl is-active" type="button" title="网络面板">
+        <span class="ctrl-box"><span class="ctrl-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3.2l2.3-6 4 12 2.5-7 1.6 3.6H21"/></svg>
+        </span></span>
+        <span class="ctrl-label">网络</span>
+      </button>
+      <button id="btnMore" class="ctrl" type="button" title="更多">
+        <span class="ctrl-box"><span class="ctrl-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>
+        </span></span>
+        <span class="ctrl-label">更多</span>
+      </button>
+      <button id="btnLeave" class="leave-btn" type="button" title="离开房间">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 14.5c4.4-4.2 11.2-4.2 15.6 0"/><path d="M7.6 16.2l-2.2 2.4a1 1 0 0 0 0 1.4l1 1a1 1 0 0 0 1.4 0l2.4-2.2"/><path d="M16.4 16.2l2.2 2.4a1 1 0 0 1 0 1.4l-1 1a1 1 0 0 1-1.4 0l-2.4-2.2"/></svg>
+        <span>离开</span>
+      </button>
 
-  <footer class="controlbar">
-    <div class="control-pill">
-      <button id="btnMic" class="ctrl" title="麦克风 (M)"><span class="ico">🎙</span><span>麦克风</span></button>
-      <button id="btnCam" class="ctrl" title="摄像头 (V)"><span class="ico">📷</span><span>摄像头</span></button>
-      <span class="ctrl-sep"></span>
-      <button id="btnMembers" class="ctrl" title="成员列表"><span class="ico">👥</span><span>成员</span></button>
-      <button id="btnStats" class="ctrl" title="实时质量"><span class="ico">📈</span><span>质量</span></button>
-      <span class="ctrl-sep"></span>
-      <button id="btnLeave" class="ctrl leave" title="离开会议"><span class="ico">⏻</span><span>离开</span></button>
+      <div id="moreMenu" class="menu hidden" role="menu">
+        <button id="menuNetem" type="button" role="menuitem">弱网网关详情</button>
+        <button id="menuCopy" type="button" role="menuitem">复制邀请链接</button>
+        <button id="menuHome" type="button" role="menuitem">返回首页</button>
+      </div>
+    </div>
+    <div class="ctl-right">
+      <button id="btnFull" class="icon-btn" type="button" title="全屏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
+      </button>
     </div>
   </footer>
+</div>
 
-  <div id="netemSheet" class="sheet hidden">
-    <div class="sheet-card">
-      <header class="sheet-head">
-        <div>
-          <h3>弱网演练</h3>
-          <p>用户态 UDP 网关，无需 root / tc，切换后立即作用于两条 WebRTC 连接。</p>
-        </div>
-        <button id="btnCloseSheet" class="ghost">关闭</button>
-      </header>
-      <div id="netemProfiles" class="profile-grid"></div>
-      <div class="netem-state">
-        <div><span>网关</span><b id="nState">检测中…</b></div>
-        <div><span>当前档位</span><b id="nProfile">--</b></div>
-        <div><span>活跃流</span><b id="nFlows">--</b></div>
-        <div><span>丢弃</span><b id="nDrops">--</b></div>
-        <div><span>上/下行包量</span><b id="nPackets">--</b></div>
-        <div><span>运行时长</span><b id="nUptime">--</b></div>
+<!-- ================= 弱网演练 ================= -->
+<div id="netemSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-label="弱网网关">
+  <div class="sheet-card">
+    <header class="sheet-head">
+      <div>
+        <h3>弱网网关</h3>
+        <p>用户态 UDP 网关，无需 root / tc。修改立即作用于当前 WebRTC 连接。</p>
       </div>
-      <div class="netem-actions">
-        <button id="btnJoinNetem" class="primary">以弱网模式重新加入</button>
-        <button id="btnJoinDirect" class="ghost">切回直连</button>
-      </div>
-      <p class="hint">若当前还是直连，先“以弱网模式重新加入”，档位才会作用在自己的流上。</p>
+      <button id="btnCloseSheet" class="ghost small" type="button">关闭</button>
+    </header>
+    <div id="netemProfiles" class="profile-grid"></div>
+    <div class="netem-state">
+      <div><span>网关</span><b id="nState">检测中…</b></div>
+      <div><span>当前档位</span><b id="nProfile">--</b></div>
+      <div><span>活跃流</span><b id="nFlows">--</b></div>
+      <div><span>丢包 / 限速丢弃</span><b id="nDrops">--</b></div>
+      <div><span>上 / 下行包量</span><b id="nPackets">--</b></div>
+      <div><span>运行时长</span><b id="nUptime">--</b></div>
+    </div>
+    <div class="netem-actions">
+      <button id="btnJoinNetem" class="primary" type="button" style="height:32px;padding:0 14px;border-radius:8px;font-size:12px;">以弱网模式重新加入</button>
+      <button id="btnJoinDirect" class="ghost" type="button">切回直连</button>
+    </div>
+    <p class="hint">若尚未经过网关，先“以弱网模式重新加入”，否则档位只影响网关上的其他流。</p>
+  </div>
+</div>
+
+<!-- ================= 确认框（移出成员） ================= -->
+<div id="confirmDialog" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="sheet-card sm">
+    <h3 id="confirmTitle" style="font-size:16px;font-weight:800;">移出成员</h3>
+    <p id="confirmText" class="confirm-text"></p>
+    <div class="modal-actions">
+      <button id="confirmCancel" class="ghost" type="button">取消</button>
+      <button id="confirmOk" class="danger" type="button">确认移出</button>
     </div>
   </div>
+</div>
 
-  <div id="banner" class="banner hidden"></div>
-
-  <script src="js/util.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/srs-rtc.js"></script>
-  <script src="js/metrics.js"></script>
-  <script src="js/governance.js"></script>
-  <script src="js/room.js"></script>
+<script src="js/util.js"></script>
+<script src="js/config.js"></script>
+<script src="js/srs-rtc.js"></script>
+<script src="js/metrics.js"></script>
+<script src="js/governance.js"></script>
+<script src="js/room.js"></script>
 </body>
 </html>
