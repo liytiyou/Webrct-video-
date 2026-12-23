@@ -1,0 +1,354 @@
+//
+// Copyright (c) 2013-2026 The SRS Authors
+//
+// SPDX-License-Identifier: MIT
+//
+
+#include <srs_kernel_rtc_queue.hpp>
+
+#include <sstream>
+#include <string.h>
+
+using namespace std;
+
+#include <srs_kernel_error.hpp>
+#include <srs_kernel_log.hpp>
+#include <srs_kernel_rtc_rtp.hpp>
+#include <srs_kernel_utility.hpp>
+
+#include <srs_kernel_kbps.hpp>
+
+extern SrsPps *_srs_pps_snack3;
+extern SrsPps *_srs_pps_snack4;
+
+SrsRtpRingBuffer::SrsRtpRingBuffer(int capacity)
+{
+    nn_seq_flip_backs_ = 0;
+    begin_ = end_ = 0;
+    capacity_ = (uint16_t)capacity;
+    initialized_ = false;
+
+    queue_ = new SrsRtpPacket *[capacity_];
+    memset(queue_, 0, sizeof(SrsRtpPacket *) * capacity);
+}
+
+SrsRtpRingBuffer::~SrsRtpRingBuffer()
+{
+    for (int i = 0; i < capacity_; ++i) {
+        SrsRtpPacket *pkt = queue_[i];
+        srs_freep(pkt);
+    }
+    srs_freepa(queue_);
+}
+
+bool SrsRtpRingBuffer::empty()
+{
+    return begin_ == end_;
+}
+
+int SrsRtpRingBuffer::size()
+{
+    int size = srs_rtp_seq_distance(begin_, end_);
+    srs_assert(size >= 0);
+    return size;
+}
+
+void SrsRtpRingBuffer::advance_to(uint16_t seq)
+{
+    begin_ = seq;
+}
+
+void SrsRtpRingBuffer::set(uint16_t at, SrsRtpPacket *pkt)
+{
+    SrsRtpPacket *p = queue_[at % capacity_];
+    srs_freep(p);
+
+    queue_[at % capacity_] = pkt;
+}
+
+void SrsRtpRingBuffer::remove(uint16_t at)
+{
+    set(at, NULL);
+}
+
+uint32_t SrsRtpRingBuffer::get_extended_highest_sequence()
+{
+    uint16_t highest = end_ - 1;
+    return nn_seq_flip_backs_ * 65536 + highest;
+}
+
+bool SrsRtpRingBuffer::update(uint16_t seq, uint16_t &nack_first, uint16_t &nack_last)
+{
+    if (!initialized_) {
+        initialized_ = true;
+        begin_ = seq;
+        end_ = seq + 1;
+        return true;
+    }
+
+    // Normal sequence, seq follows high_.
+    if (srs_rtp_seq_distance(end_, seq) >= 0) {
+        // TODO: FIXME: if diff_upper > limit_max_size clear?
+        //  int16_t diff_upper = srs_rtp_seq_distance(end_, seq)
+        //  notify_nack_list_full()
+        nack_first = end_;
+        nack_last = seq;
+
+        // When distance(seq,highest)>0 and seq<highest, seq must flip back,
+        // for example, highest=65535, seq=0, distance(65535,0)>0 and 0<65535.
+        // Compare with the highest seq, not end_, which is already 0 after seq 65535.
+        uint16_t highest = end_ - 1;
+        if (seq < highest) {
+            ++nn_seq_flip_backs_;
+        }
+        end_ = seq + 1;
+        // TODO: FIXME: check whether is neccessary?
+        // srs_rtp_seq_distance(begin_, end_) > max_size
+        // advance_to(), srs_rtp_seq_distance(begin_, end_) < max_size;
+        return true;
+    }
+
+    // Out-of-order sequence, seq before low_.
+    if (srs_rtp_seq_distance(seq, begin_) > 0) {
+        // The seq itself has arrived, so NACK only the packets after it.
+        nack_first = seq + 1;
+        nack_last = begin_;
+        begin_ = seq;
+
+        // TODO: FIXME: Maybe should support startup drop.
+        return true;
+        // When startup, we may receive packets in chaos order.
+        // Because we don't know the ISN(initiazlie sequence number), the first packet
+        // we received maybe no the first packet client sent.
+        // @remark We only log a warning, because it seems ok for publisher.
+        // return false;
+    }
+
+    return true;
+}
+
+SrsRtpPacket *SrsRtpRingBuffer::at(uint16_t seq)
+{
+    return queue_[seq % capacity_];
+}
+
+void SrsRtpRingBuffer::notify_nack_list_full()
+{
+    clear_all_histroy();
+
+    begin_ = end_ = 0;
+    initialized_ = false;
+}
+
+void SrsRtpRingBuffer::notify_drop_seq(uint16_t seq)
+{
+    remove(seq);
+    advance_to(seq + 1);
+}
+
+void SrsRtpRingBuffer::clear_histroy(uint16_t seq)
+{
+    // TODO FIXME Did not consider loopback
+    for (uint16_t i = 0; i < capacity_; i++) {
+        SrsRtpPacket *p = queue_[i];
+        if (p && p->header_.get_sequence() < seq) {
+            srs_freep(p);
+            queue_[i] = NULL;
+        }
+    }
+}
+
+void SrsRtpRingBuffer::clear_all_histroy()
+{
+    for (uint16_t i = 0; i < capacity_; i++) {
+        SrsRtpPacket *p = queue_[i];
+        if (p) {
+            srs_freep(p);
+            queue_[i] = NULL;
+        }
+    }
+}
+
+SrsNackOption::SrsNackOption()
+{
+    max_count_ = 15;
+    max_alive_time_ = 1000 * SRS_UTIME_MILLISECONDS;
+    first_nack_interval_ = 10 * SRS_UTIME_MILLISECONDS;
+    nack_interval_ = 50 * SRS_UTIME_MILLISECONDS;
+    max_nack_interval_ = 500 * SRS_UTIME_MILLISECONDS;
+    min_nack_interval_ = 20 * SRS_UTIME_MILLISECONDS;
+
+    nack_check_interval_ = 20 * SRS_UTIME_MILLISECONDS;
+
+    // TODO: FIXME: audio and video using diff nack strategy
+    //  video:
+    //  max_alive_time_ = 1 * SRS_UTIME_SECONDS
+    //  max_count_ = 15;
+    //  nack_interval_ = 50 * SRS_UTIME_MILLISECONDS
+    //
+    //  audio:
+    //  DefaultRequestNackDelay = 30; //ms
+    //  DefaultLostPacketLifeTime = 600; //ms
+    //  FirstRequestInterval = 50;//ms
+}
+
+SrsRtpNackInfo::SrsRtpNackInfo()
+{
+    generate_time_ = srs_time_now_realtime();
+    pre_req_nack_time_ = 0;
+    req_nack_count_ = 0;
+}
+
+SrsNackReceiverStat::SrsNackReceiverStat()
+{
+    reset();
+}
+
+void SrsNackReceiverStat::reset()
+{
+    nb_nack_packet_ = 0;
+    nb_seq_requested_ = 0;
+    nb_seq_recovered_ = 0;
+    nb_seq_timeout_ = 0;
+    nb_seq_overflow_ = 0;
+}
+
+SrsRtpNackForReceiver::SrsRtpNackForReceiver(SrsRtpRingBuffer *rtp, size_t queue_size)
+{
+    max_queue_size_ = queue_size;
+    rtp_ = rtp;
+    pre_check_time_ = 0;
+    rtt_ = 0;
+    base_nack_interval_ = opts_.nack_interval_;
+
+    srs_info("max_queue_size=%u, nack opt: max_count=%d, max_alive_time=%us, first_nack_interval=%" PRId64 ", nack_interval=%" PRId64,
+             max_queue_size_, opts_.max_count_, opts_.max_alive_time_, opts_.first_nack_interval_, opts_.nack_interval_);
+}
+
+SrsRtpNackForReceiver::~SrsRtpNackForReceiver()
+{
+}
+
+void SrsRtpNackForReceiver::insert(uint16_t first, uint16_t last)
+{
+    for (uint16_t s = first; s != last; ++s) {
+        queue_[s] = SrsRtpNackInfo();
+    }
+}
+
+void SrsRtpNackForReceiver::remove(uint16_t seq)
+{
+    std::map<uint16_t, SrsRtpNackInfo, SrsSeqCompareLess>::iterator iter = queue_.find(seq);
+    if (iter == queue_.end()) {
+        return;
+    }
+
+    // A sequence that was requested and then arrived is recovered, which tells the pacing the loss is transient.
+    if (iter->second.req_nack_count_ > 0) {
+        ++stat_.nb_seq_recovered_;
+    }
+
+    queue_.erase(iter);
+}
+
+SrsRtpNackInfo *SrsRtpNackForReceiver::find(uint16_t seq)
+{
+    std::map<uint16_t, SrsRtpNackInfo>::iterator iter = queue_.find(seq);
+
+    if (iter == queue_.end()) {
+        return NULL;
+    }
+
+    return &(iter->second);
+}
+
+void SrsRtpNackForReceiver::check_queue_size()
+{
+    if (queue_.size() >= max_queue_size_) {
+        // The whole queue is dropped, so each missing sequence is one the receiver gives up.
+        stat_.nb_seq_overflow_ += queue_.size();
+        rtp_->notify_nack_list_full();
+        queue_.clear();
+    }
+}
+
+void SrsRtpNackForReceiver::get_nack_seqs(SrsRtcpNack &seqs, uint32_t &timeout_nacks)
+{
+    srs_utime_t now = srs_time_now_cached();
+
+    srs_utime_t interval = now - pre_check_time_;
+    if (interval < opts_.nack_check_interval_) {
+        return;
+    }
+    pre_check_time_ = now;
+
+    // The sequence numbers requested in this check, to pace the NACK by the loss pressure.
+    uint32_t nb_seq_this_round = 0;
+
+    std::map<uint16_t, SrsRtpNackInfo>::iterator iter = queue_.begin();
+    while (iter != queue_.end()) {
+        const uint16_t &seq = iter->first;
+        SrsRtpNackInfo &nack_info = iter->second;
+
+        int alive_time = now - nack_info.generate_time_;
+        if (alive_time > opts_.max_alive_time_ || nack_info.req_nack_count_ > opts_.max_count_) {
+            ++timeout_nacks;
+            ++stat_.nb_seq_timeout_;
+            rtp_->notify_drop_seq(seq);
+            queue_.erase(iter++);
+            continue;
+        }
+
+        // TODO:Statistics unorder packet.
+        if (now - nack_info.generate_time_ < opts_.first_nack_interval_) {
+            break;
+        }
+
+        srs_utime_t nack_interval = srs_max(opts_.min_nack_interval_, opts_.nack_interval_ / 3);
+        if (opts_.nack_interval_ < 50 * SRS_UTIME_MILLISECONDS) {
+            nack_interval = srs_max(opts_.min_nack_interval_, opts_.nack_interval_);
+        }
+
+        if (now - nack_info.pre_req_nack_time_ >= nack_interval) {
+            ++nack_info.req_nack_count_;
+            nack_info.pre_req_nack_time_ = now;
+            seqs.add_lost_sn(seq);
+
+            ++stat_.nb_seq_requested_;
+            ++nb_seq_this_round;
+        }
+
+        ++iter;
+    }
+
+    if (nb_seq_this_round > 0) {
+        ++stat_.nb_nack_packet_;
+    }
+
+    // 丢包压力控制：一轮请求的序号数超过高水位，说明丢包持续而严重，把 NACK 间隔放大 1/4，最多到 max_nack_interval，
+    // 避免请求风暴与网络相互加剧；一轮没有请求且间隔高于基线时，向基线收敛 1/4。RTT 的影响则由 update_rtt 负责。
+    const uint32_t high_water = 32;
+    if (nb_seq_this_round >= high_water) {
+        opts_.nack_interval_ = srs_min(opts_.max_nack_interval_, opts_.nack_interval_ * 5 / 4);
+    } else if (nb_seq_this_round == 0 && opts_.nack_interval_ > base_nack_interval_) {
+        opts_.nack_interval_ = srs_max(base_nack_interval_, opts_.nack_interval_ * 3 / 4);
+    }
+}
+
+void SrsRtpNackForReceiver::update_rtt(int rtt)
+{
+    rtt_ = rtt * SRS_UTIME_MILLISECONDS;
+
+    if (rtt_ > opts_.nack_interval_) {
+        opts_.nack_interval_ = opts_.nack_interval_ * 0.8 + rtt_ * 0.2;
+    } else {
+        opts_.nack_interval_ = rtt_;
+    }
+
+    opts_.nack_interval_ = srs_min(opts_.nack_interval_, opts_.max_nack_interval_);
+}
+
+SrsNackReceiverStat *SrsRtpNackForReceiver::stat()
+{
+    return &stat_;
+}

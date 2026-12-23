@@ -1,0 +1,22 @@
+# 编译产物
+srs-develop/trunk/objs/
+media/build/
+**/*.o
+**/*.a
+**/*.so
+**/*.d
+
+# 运行时产物：日志、录制、HLS、证书、测试结果
+meet/run/
+meet/web/dvr/
+meet/web/vod/
+meet/web/hls/
+meet/tests/results/
+*.log
+
+# 工具/编辑器缓存
+.trae-html-share-packages/
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store

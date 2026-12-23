@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>监控面板 · SRS Meet</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body class="monitor-page">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">S</span>
+      <span>SRS Meet<small>服务端观测 · 弱网状态</small></span>
+    </a>
+    <div class="top-actions">
+      <span id="apiBadge" class="badge muted">API 检测中</span>
+      <a class="button-link ghost" href="play.html">HLS 回放</a>
+      <a class="button-link ghost" href="test.html">弱网测试</a>
+      <a class="button-link primary" href="room.html?room=demo&name=alice">进入会议</a>
+    </div>
+  </header>
+
+  <main class="monitor-main">
+    <div class="page-head">
+      <div>
+        <h1>服务端监控</h1>
+        <p>数据来自 SRS HTTP API、弱网网关控制面与媒体索引，每 2 秒刷新。</p>
+      </div>
+      <div class="top-actions" style="margin-left: 0">
+        <span id="roomFilter" class="badge muted hidden"></span>
+        <button id="btnRefresh" class="ghost">立即刷新</button>
+      </div>
+    </div>
+
+    <section class="kpi-grid">
+      <div class="kpi-card"><span>在线流</span><b id="kStreams">--</b><small id="kStreamsSub">发布中 --</small></div>
+      <div class="kpi-card"><span>客户端</span><b id="kClients">--</b><small>含推流与播放</small></div>
+      <div class="kpi-card"><span>上行总码率</span><b id="kRecv">--</b><small>服务端接收</small></div>
+      <div class="kpi-card"><span>下行总码率</span><b id="kSend">--</b><small>服务端分发</small></div>
+      <div class="kpi-card"><span>SRS 运行</span><b id="kUptime">--</b><small id="kVersion">--</small></div>
+      <div class="kpi-card"><span>弱网网关</span><b id="kNetem">--</b><small id="kNetemSub">--</small></div>
+    </section>
+
+    <div class="monitor-grid">
+      <div class="monitor-col">
+        <section class="panel">
+          <header class="panel-head"><span>码率趋势</span><b id="chartNow">--</b></header>
+          <canvas id="chartRecv" class="chart-box"></canvas>
+          <div class="legend"><span><i style="background:#22d3ee"></i>服务端接收 kbps</span><span><i style="background:#a78bfa"></i>服务端分发 kbps</span></div>
+          <canvas id="chartSend" class="chart-box" style="height: 64px"></canvas>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>流列表</span><b id="streamHint">--</b></header>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>应用 / 流</th><th>发布</th><th>客户端</th>
+                  <th>接收 kbps</th><th>分发 kbps</th>
+                  <th>视频</th><th>音频</th><th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="streamRows">
+                <tr><td class="empty" colspan="8">暂无流</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>客户端</span><b id="clientHint">--</b></header>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>ID</th><th>IP</th><th>类型</th><th>应用 / 流</th><th>在线</th><th>接收 kbps</th><th>发送 kbps</th></tr>
+              </thead>
+              <tbody id="clientRows">
+                <tr><td class="empty" colspan="7">暂无客户端</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="monitor-col">
+        <section class="panel">
+          <header class="panel-head"><span>服务器</span><a href="http://127.0.0.1:19972/metrics" target="_blank" rel="noreferrer">Prometheus</a></header>
+          <div id="serverFacts" class="server-facts">
+            <div><span>版本</span><b>--</b></div>
+            <div><span>PID</span><b>--</b></div>
+            <div><span>运行时长</span><b>--</b></div>
+            <div><span>CPU</span><b>--</b></div>
+            <div><span>内存</span><b>--</b></div>
+            <div><span>系统连接</span><b>--</b></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>弱网网关</span><b id="netemBadge">检测中</b></header>
+          <div id="netemProfiles" class="profile-grid" style="grid-template-columns: repeat(3, 1fr)"></div>
+          <div class="netem-state" style="grid-template-columns: repeat(2, 1fr); margin-top: 10px">
+            <div><span>当前档位</span><b id="nProfile">--</b></div>
+            <div><span>活跃流</span><b id="nFlows">--</b></div>
+            <div><span>接收 / 分发包</span><b id="nPackets">--</b></div>
+            <div><span>丢弃包</span><b id="nDrops">--</b></div>
+          </div>
+          <div class="table-wrap" style="margin-top: 10px">
+            <table class="data-table" style="min-width: 100%">
+              <thead><tr><th>客户端</th><th>在线</th><th>收包</th><th>发包</th><th>丢弃</th></tr></thead>
+              <tbody id="netemRows"><tr><td class="empty" colspan="5">暂无经过网关的流</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>会议房间</span><b id="roomCount">0</b></header>
+          <ul id="roomList" class="mini-list"><li class="empty">暂无发布中的房间</li></ul>
+        </section>
+
+        <section class="panel">
+          <header class="panel-head"><span>录制 / 回放产物</span><a href="play.html">打开播放页</a></header>
+          <div class="panel-head" style="margin: 4px 0 6px"><span>DVR 录制</span><b id="dvrHint">--</b></div>
+          <ul id="dvrList" class="mini-list"><li class="empty">暂无录制文件</li></ul>
+          <div class="panel-head" style="margin: 12px 0 6px"><span>VOD 回放</span><b id="vodHint">--</b></div>
+          <ul id="vodList" class="mini-list"><li class="empty">暂无 VOD，可用 scripts/make_vod.sh 生成</li></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/util.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/metrics.js"></script>
+  <script src="js/monitor.js"></script>
+</body>
+</html>

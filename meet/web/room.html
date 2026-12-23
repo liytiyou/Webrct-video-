@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>会议室 · SRS Meet</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body class="room-page">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">S</span>
+      <span>SRS Meet<small>WebRTC · 弱网治理</small></span>
+    </a>
+    <div class="room-meta">
+      <span>房间</span><b id="roomId">--</b>
+      <button id="btnCopy" class="ghost small" title="复制邀请链接">邀请链接</button>
+    </div>
+    <div class="top-actions">
+      <span id="netBadge" class="badge">直连</span>
+      <span id="pubState" class="badge muted">未加入</span>
+      <button id="btnNetem" class="ghost">弱网演练</button>
+      <button id="btnLeave" class="danger">离开</button>
+    </div>
+  </header>
+
+  <main class="room-main">
+    <section class="stage">
+      <div id="videoGrid" class="video-grid"></div>
+
+      <div id="kickedOverlay" class="overlay hidden">
+        <div class="join-card kicked-card">
+          <div class="kicked-icon">⛔</div>
+          <h2>你已被移出房间</h2>
+          <p class="sub">房主把你移出了房间，服务端已断开你的推流与观看连接，120 秒内无法重新加入。</p>
+          <button id="btnKickedHome" class="primary block">返回首页</button>
+        </div>
+      </div>
+
+      <div id="joinOverlay" class="overlay">
+        <div class="join-card">
+          <h2>加入会议</h2>
+          <p class="sub">WebRTC 实时通话 · 多人房间 · 弱网自适应</p>
+          <label>显示名称
+            <input id="joinName" maxlength="20" placeholder="例如 alice" />
+          </label>
+          <label>房间号
+            <input id="joinRoom" maxlength="32" placeholder="demo" />
+          </label>
+          <label class="check">
+            <input type="checkbox" id="joinNetem" />
+            <span>启用弱网模拟网关（可在会中切换丢包 / 延迟 / 限速）</span>
+          </label>
+          <button id="btnJoin" class="primary block">加入会议</button>
+          <p id="joinError" class="error"></p>
+          <p class="hint">点击加入后才会申请摄像头与麦克风权限。局域网 HTTP 访问可能被浏览器限制，本机 localhost 不受影响。没有摄像头/麦克风的电脑会自动以“仅观看”模式加入。</p>
+        </div>
+      </div>
+    </section>
+
+    <aside id="sidePanel" class="side">
+      <section class="panel stats-panel">
+        <header class="panel-head">
+          <span>实时质量</span>
+          <select id="statTarget" class="mini-select"></select>
+        </header>
+        <div class="score-row">
+          <div id="scoreRing" class="score-ring" style="--p:0">
+            <div class="score-inner"><b id="scoreVal">--</b><span>分</span></div>
+          </div>
+          <div class="score-meta">
+            <span id="scoreGrade" class="qbadge">等待采样</span>
+            <small id="scoreRole">发布端</small>
+            <small id="scoreCodec">codec --</small>
+          </div>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><span>码率</span><b id="kBitrate">--</b></div>
+          <div class="kpi"><span>RTT</span><b id="kRtt">--</b></div>
+          <div class="kpi"><span>丢包</span><b id="kLoss">--</b></div>
+          <div class="kpi"><span>抖动</span><b id="kJitter">--</b></div>
+          <div class="kpi"><span>帧率</span><b id="kFps">--</b></div>
+          <div class="kpi"><span>分辨率</span><b id="kRes">--</b></div>
+        </div>
+        <div class="charts">
+          <div class="chart-row"><span>码率</span><canvas id="chartBitrate"></canvas><b id="chartBitrateMax">--</b></div>
+          <div class="chart-row"><span>丢包</span><canvas id="chartLoss"></canvas><b id="chartLossMax">--</b></div>
+          <div class="chart-row"><span>RTT</span><canvas id="chartRtt"></canvas><b id="chartRttMax">--</b></div>
+          <div class="chart-row"><span>帧率</span><canvas id="chartFps"></canvas><b id="chartFpsMax">--</b></div>
+        </div>
+        <div id="abrBox" class="abr-box">
+          <div class="abr-head">
+            <span>发送端 ABR</span>
+            <b id="abrState">未开启</b>
+          </div>
+          <div class="abr-ladder" id="abrLadder"></div>
+          <small id="abrReason">--</small>
+        </div>
+        <div class="serverside">
+          <span>服务端视角</span>
+          <b id="serverView">--</b>
+          <a id="serverLink" href="monitor.html" target="_blank">监控面板 →</a>
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel-head"><span>成员</span><b id="memberCount">0</b></header>
+        <ul id="memberList" class="member-list"></ul>
+      </section>
+
+      <section class="panel log-panel">
+        <header class="panel-head"><span>事件</span><button id="btnClearLog" class="ghost tiny">清空</button></header>
+        <ul id="eventLog" class="event-log"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="controlbar">
+    <button id="btnMic" class="ctrl" title="麦克风 (M)"><span class="ico">🎙</span><span>麦克风</span></button>
+    <button id="btnCam" class="ctrl" title="摄像头 (V)"><span class="ico">📷</span><span>摄像头</span></button>
+    <button id="btnStats" class="ctrl active" title="显示/隐藏质量面板"><span class="ico">📈</span><span>质量面板</span></button>
+    <button id="btnAbr" class="ctrl active" title="自适应码率"><span class="ico">⚡</span><span>ABR 开</span></button>
+    <button id="btnReconnect" class="ctrl" title="立即重连"><span class="ico">⟳</span><span>重连</span></button>
+    <div class="control-spacer"></div>
+    <span id="controlHint" class="hint-inline">未加入会议</span>
+  </footer>
+
+  <div id="netemSheet" class="sheet hidden">
+    <div class="sheet-card">
+      <header class="sheet-head">
+        <div>
+          <h3>弱网演练</h3>
+          <p>用户态 UDP 网关，无需 root / tc。修改立即作用于两条 WebRTC 连接。</p>
+        </div>
+        <button id="btnCloseSheet" class="ghost">关闭</button>
+      </header>
+      <div id="netemProfiles" class="profile-grid"></div>
+      <div class="netem-state">
+        <div><span>网关</span><b id="nState">检测中…</b></div>
+        <div><span>当前档位</span><b id="nProfile">--</b></div>
+        <div><span>活跃流</span><b id="nFlows">--</b></div>
+        <div><span>丢包/限速丢弃</span><b id="nDrops">--</b></div>
+        <div><span>上/下行包量</span><b id="nPackets">--</b></div>
+        <div><span>运行时长</span><b id="nUptime">--</b></div>
+      </div>
+      <div class="netem-actions">
+        <button id="btnJoinNetem" class="primary">以弱网模式重新加入</button>
+        <button id="btnJoinDirect" class="ghost">切回直连</button>
+      </div>
+      <p class="hint">若尚未经过网关，先“以弱网模式重新加入”，否则档位只影响网关上的其他流。</p>
+    </div>
+  </div>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <script src="js/util.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/srs-rtc.js"></script>
+  <script src="js/metrics.js"></script>
+  <script src="js/governance.js"></script>
+  <script src="js/room.js"></script>
+</body>
+</html>

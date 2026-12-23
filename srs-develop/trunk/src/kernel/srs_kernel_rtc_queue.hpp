@@ -1,0 +1,176 @@
+//
+// Copyright (c) 2013-2026 The SRS Authors
+//
+// SPDX-License-Identifier: MIT
+//
+
+#ifndef SRS_KERNEL_RTC_QUEUE_HPP
+#define SRS_KERNEL_RTC_QUEUE_HPP
+
+#include <srs_core.hpp>
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include <srs_kernel_rtc_rtcp.hpp>
+#include <srs_kernel_rtc_rtp.hpp>
+
+class SrsRtpPacket;
+class SrsRtpQueue;
+class SrsRtpRingBuffer;
+
+// For UDP, the packets sequence may present as bellow:
+//      [seq1(done)|seq2|seq3 ... seq10|seq11(lost)|seq12|seq13]
+//                   \___(head_sequence_)   \               \___(highest_sequence_)
+//                                           \___(no received, in nack list)
+//      * seq1: The packet is done, we have already got and processed it.
+//      * seq2,seq3,...,seq10,seq12,seq13: Theses packets are in queue and wait to be processed.
+//      * seq11: This packet is lost or not received, we will put it in the nack list.
+// We store the received packets in ring buffer.
+class SrsRtpRingBuffer
+{
+// clang-format off
+SRS_DECLARE_PRIVATE: // clang-format on
+    // Capacity of the ring-buffer.
+    uint16_t capacity_;
+    // Ring bufer.
+    SrsRtpPacket **queue_;
+    // Increase one when uint16 flip back, for get_extended_highest_sequence.
+    uint64_t nn_seq_flip_backs_;
+    // Whether initialized, because we use uint16 so we can't use -1.
+    bool initialized_;
+
+public:
+    // The begin iterator for ring buffer.
+    // For example, when got 1 elems, the begin is 0.
+    uint16_t begin_;
+    // The end iterator for ring buffer.
+    // For example, when got 1 elems, the end is 1.
+    uint16_t end_;
+
+public:
+    SrsRtpRingBuffer(int capacity);
+    virtual ~SrsRtpRingBuffer();
+
+public:
+    // Whether the ring buffer is empty.
+    bool empty();
+    // Get the count of elems in ring buffer.
+    int size();
+    // Move the low position of buffer to seq.
+    void advance_to(uint16_t seq);
+    // Free the packet at position.
+    void set(uint16_t at, SrsRtpPacket *pkt);
+    void remove(uint16_t at);
+    // The highest sequence number, calculate the flip back base.
+    uint32_t get_extended_highest_sequence();
+    // Update the sequence, got the nack range by [first, last).
+    // @return If false, the seq is too old.
+    bool update(uint16_t seq, uint16_t &nack_first, uint16_t &nack_last);
+    // Get the packet by seq.
+    SrsRtpPacket *at(uint16_t seq);
+
+public:
+    // TODO: FIXME: Refine it?
+    void notify_nack_list_full();
+    void notify_drop_seq(uint16_t seq);
+
+public:
+    void clear_histroy(uint16_t seq);
+    void clear_all_histroy();
+};
+
+struct SrsNackOption {
+    int max_count_;
+    srs_utime_t max_alive_time_;
+    srs_utime_t first_nack_interval_;
+    srs_utime_t nack_interval_;
+
+    srs_utime_t max_nack_interval_;
+    srs_utime_t min_nack_interval_;
+    srs_utime_t nack_check_interval_;
+
+    SrsNackOption();
+};
+
+struct SrsRtpNackInfo {
+    // Use to control the time of first nack req and the life of seq.
+    srs_utime_t generate_time_;
+    // Use to control nack interval.
+    srs_utime_t pre_req_nack_time_;
+    // Use to control nack times.
+    int req_nack_count_;
+
+    SrsRtpNackInfo();
+};
+
+// The statistics of the NACK requests a receiver makes, one packet that is missing on the publisher's stream.
+// The NACK rate is paced by the loss, see SrsRtpNackForReceiver::get_nack_seqs, so the numbers also tell whether
+// the pacing works: requested sequences either come back (recovered), or are given up (timeout).
+struct SrsNackReceiverStat
+{
+    // The RTCP NACK packets sent, each carrying the sequence numbers of a check.
+    uint64_t nb_nack_packet_;
+    // The sequence numbers requested, counted once per request, so a sequence asked twice counts twice.
+    uint64_t nb_seq_requested_;
+    // The requested sequence numbers that arrived later.
+    uint64_t nb_seq_recovered_;
+    // The sequence numbers given up, after the alive time or the max requests.
+    uint64_t nb_seq_timeout_;
+    // The sequence numbers dropped because the queue was full.
+    uint64_t nb_seq_overflow_;
+
+    SrsNackReceiverStat();
+    void reset();
+};
+
+class SrsRtpNackForReceiver
+{
+// clang-format off
+SRS_DECLARE_PRIVATE: // clang-format on
+    // Nack queue, seq order, oldest to newest.
+    std::map<uint16_t, SrsRtpNackInfo, SrsSeqCompareLess>
+        queue_;
+    // Max nack count.
+    size_t max_queue_size_;
+    SrsRtpRingBuffer *rtp_;
+    SrsNackOption opts_;
+
+// clang-format off
+SRS_DECLARE_PRIVATE: // clang-format on
+    srs_utime_t pre_check_time_;
+
+// clang-format off
+SRS_DECLARE_PRIVATE: // clang-format on
+    int rtt_;
+
+// clang-format off
+SRS_DECLARE_PRIVATE: // clang-format on
+    // The statistics of the NACK requests, exported by the RTC stats API.
+    SrsNackReceiverStat stat_;
+    // The interval before the loss pacing, which the pacing backs off from and returns to.
+    srs_utime_t base_nack_interval_;
+
+public:
+    SrsRtpNackForReceiver(SrsRtpRingBuffer *rtp, size_t queue_size);
+    virtual ~SrsRtpNackForReceiver();
+
+public:
+    void insert(uint16_t first, uint16_t last);
+    void remove(uint16_t seq);
+    SrsRtpNackInfo *find(uint16_t seq);
+    void check_queue_size();
+
+public:
+    void get_nack_seqs(SrsRtcpNack &seqs, uint32_t &timeout_nacks);
+
+public:
+    void update_rtt(int rtt);
+
+public:
+    // The statistics of the NACK requests this receiver made.
+    SrsNackReceiverStat *stat();
+};
+
+#endif

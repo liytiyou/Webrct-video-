@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>弱网自动化测试 · SRS Meet</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body class="test-page">
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark">S</span>
+      <span>SRS Meet<small>弱网测试台</small></span>
+    </a>
+    <div class="top-actions">
+      <span id="netBadge" class="badge muted">直连</span>
+      <a class="ghost button-link" href="room.html?room=netlab&name=tester&netem=1">打开会议室</a>
+    </div>
+  </header>
+
+  <main class="test-main">
+    <section class="panel test-hero">
+      <div>
+        <h1>弱网自动化测试</h1>
+        <p>同一浏览器内建立一条 WHIP 上行 + 一条 WHEP 下行，经用户态弱网网关注入延迟、抖动、丢包和限速，对比“固定码率”与“ABR 治理”在相同网络条件下的差异。</p>
+      </div>
+      <div class="test-actions">
+        <button id="btnStart" class="primary">开始测试</button>
+        <a id="btnDownload" class="ghost button-link hidden" download>下载 JSON</a>
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><span>执行状态</span><b id="phaseName">未开始</b></header>
+      <div class="progress"><i id="progressBar"></i></div>
+      <div class="test-kpis">
+        <div><span>上行码率</span><b id="tPubKbps">--</b></div>
+        <div><span>下行码率</span><b id="tSubKbps">--</b></div>
+        <div><span>发送丢包</span><b id="tPubLoss">--</b></div>
+        <div><span>接收丢包</span><b id="tSubLoss">--</b></div>
+        <div><span>RTT</span><b id="tRtt">--</b></div>
+        <div><span>ABR 档位</span><b id="tAbr">--</b></div>
+        <div><span>质量分</span><b id="tScore">--</b></div>
+        <div><span>重连次数</span><b id="tReconnect">0</b></div>
+      </div>
+      <pre id="testLog" class="test-log"></pre>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><span>阶段结果</span><b id="resultHint">等待测试完成</b></header>
+      <div class="table-wrap">
+        <table class="data-table" id="resultTable">
+          <thead>
+            <tr>
+              <th>阶段</th><th>网络</th><th>ABR</th>
+              <th>上行 kbps</th><th>下行 kbps</th>
+              <th>发送丢包</th><th>接收丢包</th>
+              <th>RTT</th><th>抖动</th><th>帧率</th><th>质量分</th><th>重连</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">测试报告会写入 tests/results/weaknet-&lt;run_id&gt;.json，并同步 latest.json。</p>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><span>说明</span></header>
+      <ul class="plain-list">
+        <li>网关默认监听 UDP 19000，转发到 SRS RTC 18000；控制面 19900。</li>
+        <li>测试阶段：正常 → 5% 丢包/限速 1.2Mbps（固定码率 / ABR）→ 15% 丢包/限速 500kbps（固定码率 / ABR）→ 恢复。</li>
+        <li>ABR 同时调整发送码率与采集分辨率；质量分综合丢包、RTT、抖动、帧率和冻结次数。</li>
+        <li>无头 Firefox 会自动使用虚拟摄像头/麦克风，便于回归测试。</li>
+      </ul>
+    </section>
+  </main>
+
+  <video id="localVideo" autoplay playsinline muted class="hidden"></video>
+  <video id="remoteVideo" autoplay playsinline muted class="hidden"></video>
+
+  <script src="js/util.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/srs-rtc.js"></script>
+  <script src="js/metrics.js"></script>
+  <script src="js/governance.js"></script>
+  <script src="js/test.js"></script>
+</body>
+</html>
