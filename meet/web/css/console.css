@@ -189,15 +189,18 @@ label > input{ margin-top:5px; font-weight:500; letter-spacing:0; }
 .data-table a{ font-size:12px; font-weight:650; color:var(--primary); }
 
 /* ---------- 弱网档位 ---------- */
-.profile-grid{ display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:8px; }
+.profile-grid{ display:grid; grid-template-columns:repeat(auto-fit, minmax(84px, 1fr)); gap:8px; }
 .profile-btn{
   flex-direction:column; align-items:flex-start; gap:3px;
   height:auto; padding:10px; text-align:left;
   background:var(--soft); border-radius:var(--r-sm);
-  font-size:12.5px;
+  font-size:12.5px; min-width:0; white-space:normal;
 }
 .profile-btn b{ font-size:12.5px; font-weight:750; }
-.profile-btn small{ font-size:10.5px; font-weight:600; color:var(--faint); }
+.profile-btn small{
+  max-width:100%; font-size:10.5px; font-weight:600; color:var(--faint);
+  line-height:1.45; overflow-wrap:anywhere;
+}
 .profile-btn.active{ background:var(--primary-soft); border-color:rgba(43,92,255,.5); color:var(--primary); }
 .profile-btn.active small{ color:rgba(43,92,255,.7); }
 .profile-btn.disabled{ opacity:.5; }
@@ -343,7 +346,7 @@ label > input{ margin-top:5px; font-weight:500; letter-spacing:0; }
 
 .test-kpis{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; margin-bottom:12px; }
 .test-kpis > div{
-  display:flex; flex-direction:column; gap:2px;
+  display:flex; flex-direction:column; gap:2px; min-width:0;
   padding:10px 11px; border:1px solid var(--line); border-radius:var(--r-sm);
   background:var(--soft);
 }
