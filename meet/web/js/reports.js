@@ -28,6 +28,7 @@
       '<div class="panel empty-panel"><b>' + esc(text) + '</b>' +
       (sub ? '<span>' + esc(sub) + '</span>' : '') +
       '<a class="button-link primary" href="weaknet.html">去跑一次弱网实验</a></div>';
+    $('#reportCompare').innerHTML = '';
   }
 
   function renderReport(d) {
@@ -91,6 +92,11 @@
         '<header class="panel-head"><span>阶段数据（各阶段采样均值）</span><b>' + rows.length + ' 个阶段</b></header>' +
         table +
       '</section>';
+
+    // 弱网前后 / ABR vs 固定码率 / 卡顿与恢复
+    if (window.WeaknetCompare) {
+      $('#reportCompare').innerHTML = window.WeaknetCompare.render(d);
+    }
   }
 
   async function load() {
